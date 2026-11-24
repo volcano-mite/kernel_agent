@@ -1,0 +1,9 @@
+# Render Blueprint: New > Blueprint > pick this repo. Free plan is enough for a demo.
+services:
+  - type: web
+    name: kernel-agent-dashboard
+    runtime: docker
+    dockerfilePath: ./dashboard/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /healthz

@@ -1,0 +1,131 @@
+"""Read-only dashboard server. Standard library only, so it deploys anywhere.
+
+Routes (all GET):
+  /                               the single-page dashboard
+  /api/runs.json                  run list
+  /api/runs/<run_id>.json         whitelisted snapshot (supports ETag / 304)
+  /api/runs/<run_id>/source/<ref>.cu   candidate source (<ref> = candidate id or "starter")
+  /healthz                        liveness probe
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+from . import data
+
+STATIC = Path(__file__).resolve().parent / "static"
+ROUTE_RUN = re.compile(r"^/api/runs/([0-9a-f]{32})\.json$")
+ROUTE_SRC = re.compile(r"^/api/runs/([0-9a-f]{32})/source/([0-9a-f]{64}|starter)\.cu$")
+
+
+def run_list(results: Path) -> list[dict]:
+    runs = [data.summary(d) for d in data.list_run_dirs(results)]
+    runs.sort(key=lambda r: r.get("created_at") or "", reverse=True)
+    return runs
+
+
+def make_handler(results: Path, starter: Path | None):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "KernelAgentDashboard/1.0"
+
+        def log_message(self, fmt, *args):  # quieter, one line per request
+            if os.environ.get("DASHBOARD_QUIET") != "1":
+                super().log_message(fmt, *args)
+
+        def _send(self, status: int, body: bytes, ctype: str, etag: str | None = None,
+                  cache: str = "no-cache") -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", cache)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            if etag:
+                self.send_header("ETag", etag)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def _json(self, obj) -> None:
+            body = json.dumps(obj, separators=(",", ":")).encode()
+            etag = '"' + hashlib.sha1(body).hexdigest()[:20] + '"'
+            if self.headers.get("If-None-Match") == etag:
+                self.send_response(HTTPStatus.NOT_MODIFIED)
+                self.send_header("ETag", etag)
+                self.end_headers()
+                return
+            self._send(200, body, "application/json; charset=utf-8", etag)
+
+        def _error(self, status: int, msg: str) -> None:
+            self._send(status, json.dumps({"error": msg}).encode(), "application/json")
+
+        def do_HEAD(self):
+            self.do_GET()
+
+        def do_GET(self):
+            path = urlparse(self.path).path
+            if path in ("/", "/index.html"):
+                body = (STATIC / "index.html").read_bytes()
+                return self._send(200, body, "text/html; charset=utf-8")
+            if path == "/healthz":
+                return self._send(200, b"ok", "text/plain")
+            if path == "/api/runs.json":
+                return self._json(run_list(results))
+            m = ROUTE_RUN.match(path)
+            if m:
+                run_dir = data.find_run(results, m.group(1))
+                if not run_dir:
+                    return self._error(404, "run not found")
+                return self._json(data.snapshot(run_dir))
+            m = ROUTE_SRC.match(path)
+            if m:
+                run_dir = data.find_run(results, m.group(1))
+                src = data.read_source(run_dir, m.group(2), starter) if run_dir else None
+                if src is None:
+                    return self._error(404, "source not found")
+                return self._send(200, src.encode(), "text/plain; charset=utf-8",
+                                  cache="public, max-age=3600")
+            return self._error(404, "not found")
+
+    return Handler
+
+
+def serve(results: Path, host: str, port: int, starter: Path | None) -> None:
+    httpd = ThreadingHTTPServer((host, port), make_handler(results, starter))
+    shown = "localhost" if host in ("0.0.0.0", "::", "") else host
+    print(f"Kernel Agent dashboard is running (results: {results})\n"
+          f"  Open http://{shown}:{port} in your browser. Press Ctrl+C to stop.", flush=True)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+def export(results: Path, out: Path, starter: Path | None) -> None:
+    """Write a static copy (same URL layout) for GitHub Pages / Netlify / S3."""
+    out.mkdir(parents=True, exist_ok=True)
+    shutil.copy(STATIC / "index.html", out / "index.html")
+    (out / ".nojekyll").write_text("")
+    api = out / "api" / "runs"
+    api.mkdir(parents=True, exist_ok=True)
+    runs = run_list(results)
+    (out / "api" / "runs.json").write_text(json.dumps(runs))
+    for summary in runs:
+        run_dir = data.find_run(results, summary["run_id"])
+        snap = data.snapshot(run_dir)
+        (api / f"{summary['run_id']}.json").write_text(json.dumps(snap))
+        src_dir = api / summary["run_id"] / "source"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        for ref in snap["candidates"] + ["starter"]:
+            src = data.read_source(run_dir, ref, starter)
+            if src is not None:
+                (src_dir / f"{ref}.cu").write_text(src)
+    print(f"Exported {len(runs)} runs to {out}")
