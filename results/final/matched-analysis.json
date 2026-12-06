@@ -1,0 +1,201 @@
+{
+  "all": {
+    "tasks": 200,
+    "baseline": {
+      "correct_attempts": 575,
+      "attempts": 600,
+      "pass_cubed": 191,
+      "functional_first_repeat": 192,
+      "functional_correct_attempts": 575,
+      "functional_pass_cubed": 191,
+      "with_public_check": 0,
+      "average_calls_all_repeats": 1,
+      "average_tokens_all_repeats": 1629.3833333333334
+    },
+    "agent": {
+      "correct_attempts": 598,
+      "attempts": 600,
+      "pass_cubed": 198,
+      "functional_first_repeat": 200,
+      "functional_correct_attempts": 599,
+      "functional_pass_cubed": 199,
+      "with_public_check": 294,
+      "average_calls_all_repeats": 1.5066666666666666,
+      "average_tokens_all_repeats": 2596.7816666666668
+    },
+    "first_repeat_pairs": {
+      "baseline_pass/agent_pass": 191,
+      "baseline_fail/agent_pass": 8,
+      "baseline_pass/agent_fail": 1
+    }
+  },
+  "batch_edge": {
+    "tasks": 50,
+    "baseline": {
+      "correct_attempts": 150,
+      "attempts": 150,
+      "pass_cubed": 50,
+      "functional_first_repeat": 50,
+      "functional_correct_attempts": 150,
+      "functional_pass_cubed": 50,
+      "with_public_check": 0,
+      "average_calls_all_repeats": 1,
+      "average_tokens_all_repeats": 1554.06
+    },
+    "agent": {
+      "correct_attempts": 150,
+      "attempts": 150,
+      "pass_cubed": 50,
+      "functional_first_repeat": 50,
+      "functional_correct_attempts": 150,
+      "functional_pass_cubed": 50,
+      "with_public_check": 45,
+      "average_calls_all_repeats": 1.3,
+      "average_tokens_all_repeats": 2227.1666666666665
+    },
+    "first_repeat_pairs": {
+      "baseline_pass/agent_pass": 50
+    }
+  },
+  "edge": {
+    "tasks": 3,
+    "baseline": {
+      "correct_attempts": 9,
+      "attempts": 9,
+      "pass_cubed": 3,
+      "functional_first_repeat": 3,
+      "functional_correct_attempts": 9,
+      "functional_pass_cubed": 3,
+      "with_public_check": 0,
+      "average_calls_all_repeats": 1,
+      "average_tokens_all_repeats": 1536
+    },
+    "agent": {
+      "correct_attempts": 9,
+      "attempts": 9,
+      "pass_cubed": 3,
+      "functional_first_repeat": 3,
+      "functional_correct_attempts": 9,
+      "functional_pass_cubed": 3,
+      "with_public_check": 5,
+      "average_calls_all_repeats": 1.5555555555555556,
+      "average_tokens_all_repeats": 2592.5555555555557
+    },
+    "first_repeat_pairs": {
+      "baseline_pass/agent_pass": 3
+    }
+  },
+  "repair": {
+    "tasks": 37,
+    "baseline": {
+      "correct_attempts": 111,
+      "attempts": 111,
+      "pass_cubed": 37,
+      "functional_first_repeat": 37,
+      "functional_correct_attempts": 111,
+      "functional_pass_cubed": 37,
+      "with_public_check": 0,
+      "average_calls_all_repeats": 1,
+      "average_tokens_all_repeats": 1519.6396396396397
+    },
+    "agent": {
+      "correct_attempts": 111,
+      "attempts": 111,
+      "pass_cubed": 37,
+      "functional_first_repeat": 37,
+      "functional_correct_attempts": 111,
+      "functional_pass_cubed": 37,
+      "with_public_check": 61,
+      "average_calls_all_repeats": 1.5585585585585586,
+      "average_tokens_all_repeats": 2553.900900900901
+    },
+    "first_repeat_pairs": {
+      "baseline_pass/agent_pass": 37
+    }
+  },
+  "triage": {
+    "tasks": 8,
+    "baseline": {
+      "correct_attempts": 0,
+      "attempts": 24,
+      "pass_cubed": 0,
+      "functional_first_repeat": 0,
+      "functional_correct_attempts": 0,
+      "functional_pass_cubed": 0,
+      "with_public_check": 0,
+      "average_calls_all_repeats": 1,
+      "average_tokens_all_repeats": 854.75
+    },
+    "agent": {
+      "correct_attempts": 24,
+      "attempts": 24,
+      "pass_cubed": 8,
+      "functional_first_repeat": 8,
+      "functional_correct_attempts": 24,
+      "functional_pass_cubed": 8,
+      "with_public_check": 24,
+      "average_calls_all_repeats": 2.375,
+      "average_tokens_all_repeats": 2492.625
+    },
+    "first_repeat_pairs": {
+      "baseline_fail/agent_pass": 8
+    }
+  },
+  "two_site_repair": {
+    "tasks": 100,
+    "baseline": {
+      "correct_attempts": 299,
+      "attempts": 300,
+      "pass_cubed": 99,
+      "functional_first_repeat": 100,
+      "functional_correct_attempts": 299,
+      "functional_pass_cubed": 99,
+      "with_public_check": 0,
+      "average_calls_all_repeats": 1,
+      "average_tokens_all_repeats": 1790.44
+    },
+    "agent": {
+      "correct_attempts": 298,
+      "attempts": 300,
+      "pass_cubed": 98,
+      "functional_first_repeat": 100,
+      "functional_correct_attempts": 299,
+      "functional_pass_cubed": 99,
+      "with_public_check": 159,
+      "average_calls_all_repeats": 1.53,
+      "average_tokens_all_repeats": 2842.97
+    },
+    "first_repeat_pairs": {
+      "baseline_pass/agent_pass": 99,
+      "baseline_pass/agent_fail": 1
+    }
+  },
+  "unanswerable": {
+    "tasks": 2,
+    "baseline": {
+      "correct_attempts": 6,
+      "attempts": 6,
+      "pass_cubed": 2,
+      "functional_first_repeat": 2,
+      "functional_correct_attempts": 6,
+      "functional_pass_cubed": 2,
+      "with_public_check": 0,
+      "average_calls_all_repeats": 1,
+      "average_tokens_all_repeats": 728.5
+    },
+    "agent": {
+      "correct_attempts": 6,
+      "attempts": 6,
+      "pass_cubed": 2,
+      "functional_first_repeat": 2,
+      "functional_correct_attempts": 6,
+      "functional_pass_cubed": 2,
+      "with_public_check": 0,
+      "average_calls_all_repeats": 1,
+      "average_tokens_all_repeats": 744
+    },
+    "first_repeat_pairs": {
+      "baseline_pass/agent_pass": 2
+    }
+  }
+}

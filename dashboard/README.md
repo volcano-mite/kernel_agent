@@ -1,6 +1,6 @@
 # Kernel Agent Dashboard
 
-A read-only web dashboard over `results/<run_id>/`. It shows the agent's
+A web dashboard over `results/<run_id>/`. It shows the agent's
 conversation and commands, every public evaluation with per-case speedups and
 `ptxas` stats, the public leaderboard, the independent hold-out acceptance
 (candidate vs PyTorch eager vs FlashInfer), and a diff of each candidate against
@@ -12,8 +12,32 @@ finished run in class.
 - **Read-only, with a field whitelist.** Tokens, case seeds, hold-out case lists,
   host paths, worker environments and full tool-request sources never reach
   the browser (see `dashboard/data.py`; `tests/test_dashboard.py` checks this).
-- **Live runs.** When a run is still `running`, the page polls the snapshot every
-  2 s using ETags, so unchanged polls cost a 304.
+- **Live runs.** The run list refreshes every 2 s and the selected active run
+  refreshes every 500 ms. ETags skip unchanged responses.
+- **Operator catalog.** Use **Operator catalog** to browse official tensor shapes, dtypes, and workload parameters. Sync the source data with `.venv-host/bin/python -m tasks.trace_catalog sync`.
+
+## Launch a MoE experiment
+
+Open **New experiment** on the GPU host dashboard, or choose **Operator catalog → moe → With official inputs → Configure experiment**. The supported DeepSeek FP8 definition has 19 official workloads. The dashboard sorts them by sequence length and alternates them into 10 public inputs and 9 hold-outs. You can select a subset of the public inputs. A B/D/F comparison reuses the selection and runs the variants sequentially.
+
+On RTX 5090 select **PyTorch reference · FP32**. The upstream FlashInfer solution targets B200. The run records its actual baseline, split, revision and timing. MoE defaults to one trial, one warmup and three samples. The host fetches and verifies the pinned routing tensors on first use. **Start experiment** runs the host Harness, then opens the run for monitoring. Preparation and launch errors appear above the run details.
+
+Local launches use the host and GPU environments, agent image and saved Codex credentials described in the [repository setup](../README.md#one-time-setup). Host GPU discovery and submission are available on a loopback-bound server. Network-bound deployments and static exports support browsing and replay.
+
+To evaluate the [native CUDA MoE implementation](../tasks/moe_golden.cu) directly on the project's RTX 5090 host, run the following from the repository root. The first command freezes the 10 public and 9 hold-out workloads and checks the FP32 baseline. The next two commands evaluate the CUDA source and perform independent acceptance.
+
+```bash
+export CC=/opt/rh/gcc-toolset-14/root/usr/bin/gcc
+export CXX=/opt/rh/gcc-toolset-14/root/usr/bin/g++
+moe_run=$(.venv-host/bin/python -m harness init \
+  --task moe_fp8_block_scale_ds_routing_topk8_ng8_kg4_e32_h7168_i2048 \
+  --protocol flashinfer-bench --baseline pytorch_reference \
+  --backend gpu --gpu-worker host --gpu-worker-python .venv/bin/python \
+  --gpu-uuid GPU-3eb6dcde-39d1-984f-af3a-9722a0634976 \
+  --warmups 1 --samples 3 --worker-timeout 1800 | jq -er .run_id)
+.venv-host/bin/python -m harness evaluate "$moe_run" tasks/moe_golden.cu
+.venv-host/bin/python -m harness accept "$moe_run"
+```
 
 ## Run locally
 
@@ -47,9 +71,8 @@ You don't need an agent, a GPU or an API key:
    Options: `--delay` (seconds between agent events), `--eval-seconds` (time an
    evaluation stays pending), `--source results/<run_id>` (which recording to
    replay), `--port` (only used for the printed URL).
-3. **Real CPU Mock harness** (needs `pip install -r requirements-host.txt`): run
-   `python -m harness init --backend mock` and `python -m harness evaluate …` from the
-   top-level README. Each submission shows up as an `evaluate (CLI)` event.
+3. **Real CPU Mock harness.** Each submission shows up as an `evaluate (CLI)` event.
+   [CPU Mock commands](../docs/dashboard.md#从无卡环境开工)
 4. **Tests:** `python3 -m unittest tests.test_dashboard`
 
 ### Presenting
@@ -68,8 +91,7 @@ had happened up to the current replay step.
 
 ## Deploy to a cloud platform
 
-Every option serves the runs committed under `results/`. To show new runs,
-add them to `results/` and redeploy.
+The dashboard image includes five recorded runs. To include another recording, add its reviewed files under `results/`, include its directory in the root `.dockerignore` allowlist and rebuild the image.
 
 ### A. Docker (Cloud Run, Render, Railway, Fly.io, Azure Container Apps, AWS App Runner)
 
@@ -112,6 +134,7 @@ polling is not available in this mode.
 | Route | Returns |
 | --- | --- |
 | `GET /api/runs.json` | run summaries (newest first) |
+| `GET /api/operator-catalog.json` | synced official tensor specs and workload parameters |
 | `GET /api/runs/<run_id>.json` | whitelisted snapshot: config, agent activity, evaluations, ranking, acceptance |
 | `GET /api/runs/<run_id>/source/<candidate_id>.cu` | archived candidate source (`starter.cu` = `tasks/rmsnorm_starter.cu`) |
 | `GET /healthz` | `ok` |

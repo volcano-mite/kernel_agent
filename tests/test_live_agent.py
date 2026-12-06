@@ -7,14 +7,36 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from runners.agent import run_agent
+from harness.__main__ import _run_agent
+from runners.agent import _environment, run_agent
 
 
 MONITOR = Path(__file__).resolve().parents[1] / "scripts/watch_run.sh"
 
 
 class LiveAgentTest(unittest.TestCase):
+    def test_codex_container_resolves_project_api_key(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True):
+            key_file = Path(directory) / "key"
+            key_file.write_text("saved-test-key\n")
+            key_file.chmod(0o600)
+            with patch("runners.credentials.KEY_FILE", key_file):
+                self.assertEqual(_environment("codex", "mcp", True)["CODEX_API_KEY"], "saved-test-key")
+                os.environ["OPENAI_BASE_URL"] = "https://custom.invalid/v1"
+                args = SimpleNamespace(agent="codex", model="test", agent_image="test:local", host_agent=False)
+                with patch("harness.__main__._create") as create, self.assertRaisesRegex(ValueError, "needs an API key"):
+                    _run_agent(None, args)
+                create.assert_not_called()
+                os.environ["OPENAI_API_KEY"] = "explicit-test-key"
+                custom = _environment("codex", "mcp", True)
+                self.assertNotIn("CODEX_API_KEY", custom)
+                self.assertEqual(custom["OPENAI_API_KEY"], "explicit-test-key")
+                del os.environ["OPENAI_BASE_URL"]
+                self.assertEqual(_environment("codex", "mcp", True)["CODEX_API_KEY"], "explicit-test-key")
+
     def test_monitor_receives_redacted_event_before_exit(self):
         with tempfile.TemporaryDirectory() as directory, ThreadPoolExecutor(max_workers=1) as pool:
             root = Path(directory)

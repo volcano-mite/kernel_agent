@@ -11,6 +11,7 @@ SYSTEM_PATH = "/usr/local/bin:/usr/bin:/bin"
 LAUNCH_ENV = {"PATH": SYSTEM_PATH, "LC_ALL": "C"}
 NVIDIA_GPUS = Path("/proc/driver/nvidia/gpus")
 WORKER_FILES = ("harness/gpu_worker.py", "tasks/rmsnorm_workload.py")
+FIB_WORKER_FILES = ("harness/fib_worker.py", "tasks/flashinfer_bench.py")
 SANDBOX_ROOT = Path("/opt/kernel-agent")
 
 
@@ -84,7 +85,7 @@ class HostWorkerLaunch:
         self.gpu_uuid = gpu_uuid
         self.repository = repository
 
-    def command(self, python_args, wrapper=()):
+    def command(self, python_args, wrapper=(), *, files=WORKER_FILES, assets=()):
         bwrap = shutil.which("bwrap", path=SYSTEM_PATH)
         if not bwrap:
             raise FileNotFoundError("Host GPU Worker requires Bubblewrap (bwrap)")
@@ -109,8 +110,11 @@ class HostWorkerLaunch:
         tools = [python, *compiler_paths.values()]
         prefixes = [_runtime_prefix(binary) for tool in tools for binary in (tool, tool.resolve())]
         _bind_runtime(command, [cuda_home, *prefixes], self.repository)
-        for filename in WORKER_FILES:
+        for filename in files:
             command.extend(("--ro-bind", str(self.repository / filename), str(SANDBOX_ROOT / filename)))
+
+        for source, name in assets:
+            command.extend(("--ro-bind", str(source), str(SANDBOX_ROOT / name)))
 
         for device in (_gpu_device(self.gpu_uuid), Path("/dev/nvidiactl"), Path("/dev/nvidia-uvm")):
             if not device.is_char_device():

@@ -1,0 +1,10 @@
+{
+  "suite": "f36e41e20c1f9b1ec82c1db1b0db350b66062a51485c0a3c5762686d98dc7aec",
+  "protocol": "057131a0e12ec2f443078b9dee9d3f3d08ab8832b3ec7d3a475ef77101971163",
+  "worker": "865ec5df673cea3ac641a09b2d9a1b032b9bd907925dd2312e622770ec7d81b5",
+  "pilot_traces": "a5b950625205c6c9b82d61a1703bcf6e72274daeb4ac164fd2589f1b9fda6239",
+  "model": "sonnet",
+  "effort": "low",
+  "backend": "deepseek-flash",
+  "gpu": "GPU-3eb6dcde-39d1-984f-af3a-9722a0634976"
+}

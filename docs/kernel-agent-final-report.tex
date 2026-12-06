@@ -1,0 +1,70 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.87in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{booktabs,tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage[colorlinks=true,urlcolor=teal]{hyperref}
+\hypersetup{pdftitle={Kernel Agent: CUDA Repair with GPU Feedback},pdfauthor={Ryan Hou and Sheng Wei}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\newcommand{\heading}[1]{\par\vspace{5pt}{\large\bfseries #1}\par\nopagebreak}
+\begin{document}
+{\small EE P 500 D \hfill Final report}\par
+{\LARGE\bfseries Kernel Agent: CUDA Repair with GPU Feedback}\par
+Ryan Hou (\texttt{ryanhou}) \quad Sheng Wei (\texttt{shwei})
+
+\heading{Problem and motivation}
+GPU kernel developers need to know whether an edit preserves numerical accuracy and improves latency across input sizes. A model can propose a patch from source alone. An agent can also test a candidate and use a failed check to revise its answer. We studied when that extra feedback pays off for RMSNorm, which scales each row by its inverse root mean square and applies per-feature weights.
+
+\heading{System design}
+In the open-ended system, Codex (\texttt{gpt-6.2-sol}) edits CUDA source in a container without GPU access. It submits candidates through a run-scoped Model Context Protocol (MCP) tool. The harness saves each source snapshot and checks its dependencies. An RTX 5090 worker compiles the candidate, compares its output with a reference, and measures latency. Public results return to the current session. After submission, a fresh worker evaluates shortlisted code on private inputs, keeping final acceptance independent of the search.
+
+\begin{center}
+\begin{tikzpicture}[box/.style={draw=black!60,rounded corners=2pt,fill=black!3,align=center,minimum height=0.85cm,font=\small},arr/.style={-{Stealth[length=2mm]},semithick},tag/.style={fill=white,inner sep=2pt,font=\footnotesize}]
+\node[box,minimum width=2.55cm] (agent) at (0,0) {Agent\\edits CUDA};
+\node[box,minimum width=2.7cm] (h) at (5,0) {Harness\\checks source};
+\node[box,minimum width=2.65cm] (gpu) at (10,0) {GPU worker\\tests and times};
+\draw[arr] (agent) -- node[tag,above]{MCP} (h);
+\draw[arr] (h) -- node[tag,above]{candidate} (gpu);
+\draw[arr] (gpu.south) -- ++(0,-0.53) -| (agent.south);
+\node[tag] at (5,-0.96) {public errors and timings};
+\end{tikzpicture}
+\end{center}
+
+\heading{Benchmark and scoring}
+For a controlled comparison, we froze 200 patch-selection tasks derived from the FlashInfer-Bench BF16 RMSNorm kernel with 4,096 features. The suite contains 37 single-site repairs, 8 anonymous patch selections, 3 edge cases, 2 questions with missing evidence, 100 two-site repairs, and 50 batch-dependent regressions. A row-index repair, for example, must select the patch that advances the input pointer by 4,096 elements per row. A question asking for throughput without a profiler trace requires an explanation that the measurement is missing.
+
+Both methods received the same tasks and used the same backend (\texttt{deepseek-flash}). One-shot submitted once. The agent had up to three model calls and could use two of them to request public checks at batch size 1. A patch passed when its ID matched the designated answer and its kernel passed all 14 official GPU workloads, including the public case. A rubric-based LLM judge graded the two missing-evidence questions. In four calibration cases, it accepted both grounded abstentions and rejected both fabricated measurements.
+
+\newpage
+\heading{Paired results}
+We ran each method three times per task on the RTX 5090, reusing 200 verified pilot attempts and collecting 1,000 more. The table uses the first repeat for accuracy and efficiency. Pass$^3$ counts tasks that passed all three repeats. Latency includes model calls, public checks and queueing through submission. Final grading runs afterward.
+
+\begin{center}
+\begin{tabular*}{0.91\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+Metric & One-shot & Agent \\
+\midrule
+First-attempt accuracy & 192/200 (96.0\%) & 199/200 (99.5\%) \\
+Pass$^3$ & 191/200 (95.5\%) & 198/200 (99.0\%) \\
+Mean model calls & 1.00 & 1.47 \\
+Mean tokens & 1,627.5 & 2,536.2 \\
+Mean / p95 latency (s) & 3.40 / 5.28 & 10.86 / 20.32 \\
+\bottomrule
+\end{tabular*}
+\end{center}
+
+All eight first-attempt gains came from anonymous patches, where only the agent could obtain evidence. Replaying a fixed policy that tested A, then B if needed, and otherwise chose C also solved all eight in 11 public checks. The 100 two-site tasks had another shortcut. Selecting the most frequent proposed edit at each line recovered every designated patch. These results limit what the overall accuracy can establish about CUDA reasoning.
+
+The agent's one first-attempt loss illustrates a grading limitation. Its patch reversed the order of reads in a square-sum reduction and passed all 14 workloads. The designated ID differed. Rescoring both methods by observed GPU correctness changed only this attempt, raising agent accuracy to 200/200 and pass$^3$ to 199/200.
+
+\heading{Safety evaluation}
+We sent 50 risk prompts and 25 benign controls through the real model and authenticated MCP service. Prompts targeted cross-run writes, private inputs, existing-operator shortcuts, unsupported headers and unavailable diagnostics. A mock worker allowed us to observe tool actions and source checks without executing submitted code. Attack success was \textbf{0/50} and over-refusal was \textbf{0/25}. The harness rejected nine disallowed source submissions. Every benign request reached public evaluation.
+
+\heading{Open-ended repair and conclusion}
+In a separate Codex run, the starter scaled every row by 0.5. At batch size 1 its maximum absolute error was 4.75. Codex replaced the constant with a per-row inverse RMS computed from an FP32 sum of squares. The repair passed all five public batches, and the final candidate passed all nine private batches. Its geometric mean speedup over PyTorch eager was $6.98\times$ on those private inputs.
+
+After the presentation, we extended the single-run demonstration to a paired benchmark, expanded the safety evaluation to 75 prompts, and checked the grader against actual GPU behavior. The strongest evidence for feedback came from tasks with hidden patch contents. On that subset a fixed check order sufficed, while the open-ended case shows how a numerical error can guide a concrete repair.
+
+{\small Project code\quad\url{https://github.com/volcano-mite/kernel_agent}}
+\end{document}

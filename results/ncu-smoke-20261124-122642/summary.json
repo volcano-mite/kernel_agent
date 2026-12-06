@@ -1,0 +1,75 @@
+{
+  "worker_run_id": "f895dbbfdf74473ca41e66860a0c6c14",
+  "host_add": {
+    "tool": "ncu",
+    "status": "passed",
+    "counters": [
+      {
+        "kernel": "add(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, int)",
+        "metric": "gpu__time_duration.sum",
+        "unit": "ns",
+        "value": "2464"
+      },
+      {
+        "kernel": "add(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, int)",
+        "metric": "sm__throughput.avg.pct_of_peak_sustained_elapsed",
+        "unit": "%",
+        "value": "0.34"
+      },
+      {
+        "kernel": "add(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, int)",
+        "metric": "dram__throughput.avg.pct_of_peak_sustained_elapsed",
+        "unit": "%",
+        "value": "0.45"
+      },
+      {
+        "kernel": "add(const __nv_bfloat16 *, const __nv_bfloat16 *, __nv_bfloat16 *, int)",
+        "metric": "sm__warps_active.avg.pct_of_peak_sustained_active",
+        "unit": "%",
+        "value": "15.77"
+      }
+    ],
+    "returncode": 0,
+    "reference_check": true
+  },
+  "worker_rmsnorm": {
+    "candidate_id": "f5c60d312325c6f54a93c50f282b3c08759d5da3f829efd80ea8385d86d57802",
+    "backend": "gpu",
+    "status": "passed",
+    "stage": "profile",
+    "operation": "profile",
+    "cases": [],
+    "diagnostic": [
+      {
+        "tool": "ncu",
+        "status": "passed",
+        "counters": [
+          {
+            "kernel": "<unnamed>::rmsnorm_kernel(const BFloat16 *, const BFloat16 *, BFloat16 *)",
+            "metric": "gpu__time_duration.sum",
+            "unit": "ns",
+            "value": "15584"
+          },
+          {
+            "kernel": "<unnamed>::rmsnorm_kernel(const BFloat16 *, const BFloat16 *, BFloat16 *)",
+            "metric": "sm__throughput.avg.pct_of_peak_sustained_elapsed",
+            "unit": "%",
+            "value": "4.64"
+          },
+          {
+            "kernel": "<unnamed>::rmsnorm_kernel(const BFloat16 *, const BFloat16 *, BFloat16 *)",
+            "metric": "dram__throughput.avg.pct_of_peak_sustained_elapsed",
+            "unit": "%",
+            "value": "5.12"
+          },
+          {
+            "kernel": "<unnamed>::rmsnorm_kernel(const BFloat16 *, const BFloat16 *, BFloat16 *)",
+            "metric": "sm__warps_active.avg.pct_of_peak_sustained_active",
+            "unit": "%",
+            "value": "16.25"
+          }
+        ]
+      }
+    ]
+  }
+}

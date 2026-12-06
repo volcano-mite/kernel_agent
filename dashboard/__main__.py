@@ -19,7 +19,7 @@ def main() -> None:
                         help="starter kernel used as the diff baseline")
     sub = parser.add_subparsers(dest="cmd")
     s = sub.add_parser("serve", help="run the HTTP server (default)")
-    s.add_argument("--host", default=os.environ.get("HOST", "0.0.0.0"))
+    s.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
     s.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8080")))
     e = sub.add_parser("export", help="write a static site")
     e.add_argument("out", nargs="?", default="dashboard-site")
@@ -31,7 +31,7 @@ def main() -> None:
     if args.cmd == "export":
         export(results, Path(args.out), starter)
     else:
-        serve(results, getattr(args, "host", os.environ.get("HOST", "0.0.0.0")),
+        serve(results, getattr(args, "host", os.environ.get("HOST", "127.0.0.1")),
               getattr(args, "port", int(os.environ.get("PORT", "8080"))), starter)
 
 

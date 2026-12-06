@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from tasks.rmsnorm_workload import EPS, correctness, generate_inputs, reference
+from tasks.rmsnorm_workload import EPS, TASK_ID, correctness, generate_inputs, reference
 
 
 BINDING = """#include <torch/extension.h>
@@ -63,7 +63,18 @@ def _compiler_report(log, truncated):
     return {"log": log, "log_truncated": truncated, "kernels": kernels}
 
 
-def _build_extension(source, directory):
+def binding_source(task, in_place=False):
+    if task != TASK_ID:
+        from tasks import flashinfer_bench as fib
+        if task == fib.MOE:
+            return BINDING.replace("const torch::Tensor& input, const torch::Tensor& weight, torch::Tensor output",
+                                   fib.MOE_SIGNATURE)
+    if task != TASK_ID or in_place:
+        raise ValueError(f"No CUDA binding for {task}")
+    return BINDING
+
+
+def _build_extension(source, directory, binding_source=BINDING):
     from torch.utils.cpp_extension import CUDA_HOME, load
 
     if not CUDA_HOME or not (Path(CUDA_HOME) / "bin" / "nvcc").is_file():
@@ -78,7 +89,7 @@ def _build_extension(source, directory):
     sources = [str(candidate)]
     if not re.search(r"\bPYBIND11_MODULE\s*\(", source):
         binding = directory / "binding.cpp"
-        binding.write_text(BINDING, encoding="utf-8")
+        binding.write_text(binding_source, encoding="utf-8")
         sources.append(str(binding))
 
     error = None
@@ -131,7 +142,7 @@ def _build_extension(source, directory):
     forbidden = re.search(r"\b(?:at::(?:_ops|native)::|flashinfer::|cu(?:blas|dnn)\w*\b)", symbols)
     if forbidden:
         raise RejectedSymbols("Compiled extension references an existing operator implementation", compiler)
-    return module.run, compiler
+    return module, compiler
 
 
 class EagerRMSNorm:
@@ -247,13 +258,14 @@ def _timing_options(timing):
 
 def _request_fields(request):
     source = request.get("source")
-    if not isinstance(source, str) or not source.strip() or "\x00" in source:
+    operation = request.get("operation", "evaluate")
+    if operation != "preflight" and (not isinstance(source, str) or not source.strip() or "\x00" in source):
         raise ValueError("source must contain nonempty CUDA source text")
     phase = request.get("phase", "public")
     if phase not in ("public", "holdout"):
         raise ValueError("phase must be public or holdout")
-    operation = request.get("operation", "evaluate")
-    if operation not in ("evaluate", "probe"):
+    allowed = ("evaluate", "probe", "preflight") if "fib" in request else ("evaluate", "probe")
+    if operation not in allowed:
         raise ValueError("Unsupported GPU worker operation")
     cases = request.get("cases")
     if not isinstance(cases, list) or not cases:
@@ -275,6 +287,13 @@ def _request_fields(request):
 
 def _response(status, stage, cases=(), **extra):
     return {"status": status, "stage": stage, "cases": list(cases), **extra}
+
+
+def _profile_call(torch, call):
+    torch.cuda.synchronize()
+    with torch.cuda.profiler.profile():
+        call()
+        torch.cuda.synchronize()
 
 
 def run(request):
@@ -302,9 +321,17 @@ def run(request):
     except Exception as exc:
         return _response("infrastructure_error", "initialize", detail=str(exc)[:1500])
 
+    if "fib" in request:
+        from . import fib_worker
+
+        if operation == "probe":
+            return fib_worker.probe(torch, request, environment)
+        return fib_worker.run(torch, request, source, cases, warmups, samples, environment)
+
     with tempfile.TemporaryDirectory(prefix="kernel-agent-build-") as temporary:
         try:
-            candidate, compiler = _build_extension(source, Path(temporary))
+            module, compiler = _build_extension(source, Path(temporary))
+            candidate = module.run
         except RejectedSymbols as exc:
             return _response("rejected", "compile", detail=str(exc), compiler=exc.compiler)
         except CompileError as exc:
@@ -318,12 +345,10 @@ def run(request):
                 try:
                     inputs, weight = generate_inputs(cases[0], device)
                     output = torch.empty_like(inputs)
-                    torch.cuda.synchronize()
                     if request.get("profile") is True:
-                        with torch.cuda.profiler.profile():
-                            candidate(inputs, weight, output)
-                            torch.cuda.synchronize()
+                        _profile_call(torch, lambda: candidate(inputs, weight, output))
                     else:
+                        torch.cuda.synchronize()
                         candidate(inputs, weight, output)
                         torch.cuda.synchronize()
                 except Exception as exc:
@@ -380,7 +405,7 @@ def main():
         os.dup2(2, 1)
         try:
             response = run(json.load(sys.stdin))
-        except ValueError as exc:
+        except json.JSONDecodeError as exc:
             response = _response("rejected", "static", detail=str(exc)[:1500])
         except Exception as exc:
             response = _response("infrastructure_error", "worker", detail=str(exc)[:1500])

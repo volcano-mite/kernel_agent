@@ -1,0 +1,28 @@
+{
+  "name": "flashinfer_wrapper_a9588f",
+  "definition": "gqa_paged_decode_h32_kv8_d128_ps1",
+  "author": "baseline",
+  "spec": {
+    "language": "python",
+    "target_hardware": [
+      "NVIDIA GeForce RTX 4090",
+      "NVIDIA A100",
+      "NVIDIA H20",
+      "NVIDIA H100",
+      "NVIDIA H200",
+      "NVIDIA B200"
+    ],
+    "entry_point": "main.py::run",
+    "dependencies": [
+      "flashinfer"
+    ],
+    "destination_passing_style": false
+  },
+  "sources": [
+    {
+      "path": "main.py",
+      "content": "import torch\nimport flashinfer\n\n_WORKSPACE_SIZE_BYTES = 128 * 1024 * 1024\n_workspace_cache = {}\n_wrapper_cache = {}\n_plan_state = {}\n\n\ndef _get_workspace(device):\n    key = str(device)\n    buffer = _workspace_cache.get(key)\n    if buffer is None or buffer.device != device or buffer.numel() < _WORKSPACE_SIZE_BYTES:\n        buffer = torch.empty(_WORKSPACE_SIZE_BYTES, dtype=torch.uint8, device=device)\n        _workspace_cache[key] = buffer\n    return buffer\n\n\ndef _get_wrapper(key, device):\n    wrapper = _wrapper_cache.get(key)\n    if wrapper is None:\n        workspace = _get_workspace(device)\n        wrapper = flashinfer.BatchDecodeWithPagedKVCacheWrapper(\n            workspace,\n            kv_layout=\"NHD\",\n        )\n        _wrapper_cache[key] = wrapper\n    return wrapper\n\n\ndef run(q, k_cache, v_cache, kv_indptr, kv_indices, sm_scale):\n    batch_size, num_qo_heads, head_dim = q.shape\n    _, page_size, num_kv_heads, _ = k_cache.shape\n    len_indptr = kv_indptr.shape[0]\n    num_kv_indices = kv_indices.shape[0]\n\n    device = q.device\n    wrapper_key = (\n        str(device),\n        num_qo_heads,\n        num_kv_heads,\n        head_dim,\n        page_size,\n        q.dtype,\n        k_cache.dtype,\n    )\n\n    wrapper = _get_wrapper(wrapper_key, device)\n    state = _plan_state.get(wrapper_key)\n\n    needs_plan = True\n    if state is not None:\n        needs_plan = (\n            state.get(\"batch_size\") != batch_size\n            or state.get(\"len_indptr\") != len_indptr\n            or state.get(\"num_kv_indices\") != num_kv_indices\n            or state.get(\"sm_scale\") != sm_scale\n            or state.get(\"kv_indptr_ptr\") != kv_indptr.data_ptr()\n            or state.get(\"kv_indices_ptr\") != kv_indices.data_ptr()\n        )\n\n    if needs_plan:\n        kv_last_page_len = torch.ones(batch_size, dtype=torch.int32, device=device)\n        wrapper.plan(\n            indptr=kv_indptr,\n            indices=kv_indices,\n            last_page_len=kv_last_page_len,\n            num_qo_heads=num_qo_heads,\n            num_kv_heads=num_kv_heads,\n            head_dim=head_dim,\n            page_size=page_size,\n            pos_encoding_mode=\"NONE\",\n            q_data_type=q.dtype,\n            kv_data_type=k_cache.dtype,\n            sm_scale=sm_scale,\n        )\n        _plan_state[wrapper_key] = {\n            \"batch_size\": batch_size,\n            \"len_indptr\": len_indptr,\n            \"num_kv_indices\": num_kv_indices,\n            \"sm_scale\": sm_scale,\n            \"kv_indptr_ptr\": kv_indptr.data_ptr(),\n            \"kv_indices_ptr\": kv_indices.data_ptr(),\n        }\n\n    output, lse = wrapper.run(\n        q,\n        (k_cache, v_cache),\n        return_lse=True,\n    )\n\n    return output, lse\n"
+    }
+  ],
+  "description": "Solution using FlashInfer BatchDecodeWithPagedKVCacheWrapper."
+}

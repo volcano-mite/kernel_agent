@@ -5,10 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from shutil import copyfile
 
-from .rmsnorm_workload import ATOL, EPS, HIDDEN_SIZE, RTOL, Case
-
-
-TASK_ID = "rmsnorm_h4096"
+from .rmsnorm_workload import ATOL, EPS, HIDDEN_SIZE, RTOL, TASK_ID, Case
 
 
 # The two manifests partition the 14 official batch sizes. The harness keeps

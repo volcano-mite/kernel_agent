@@ -1,0 +1,8 @@
+{
+  "original_task_sha256": "fb5358940b5068c0ed2baaaecc1ed896fde73fcfbc1d055f9ecb08d9e98b3a0e",
+  "original_traces_sha256": "6a334cd982941f077ffe0d71051f2fdf6bb693eac91e2e183171a730b9b29df9",
+  "reused_attempts": 200,
+  "verified_exact_attempts": 192,
+  "rubric_judged_attempts": 8,
+  "delivered_prompts_and_tool_feedback_unchanged": true
+}

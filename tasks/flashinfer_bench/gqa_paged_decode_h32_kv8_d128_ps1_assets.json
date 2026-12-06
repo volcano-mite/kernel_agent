@@ -1,0 +1,20 @@
+{
+  "public": [
+    "be0e9c07-d051-424b-ad4b-eac7cadf8a8e",
+    "cd36924a-dd24-4898-b4a6-d7cb6c62a52a",
+    "91552da7-60bd-48af-a803-acd637b1073d"
+  ],
+  "holdout": [
+    "233743f3-440b-45af-ae7c-828eaba7f438",
+    "434980b4-9192-405d-a280-371854923614",
+    "5444fc56-b282-4228-b233-ee170d1bd127"
+  ],
+  "assets": {
+    "blob/workloads/gqa_paged/gqa_paged_decode_h32_kv8_d128_ps1/gqa_paged_decode_h32_kv8_d128_ps1_7fd7b8058c6946a99f2aec7ac9c30a40.safetensors": "11338d34ee4e918f3a40cb23c7219ec8cd1d8fcb7dbdfdd79608e7cce91a87ff",
+    "blob/workloads/gqa_paged/gqa_paged_decode_h32_kv8_d128_ps1/gqa_paged_decode_h32_kv8_d128_ps1_80f5dc4adaf4488c9a0203726d3deea5.safetensors": "98807a0f60058e3a4822ce17ff4c6a4e9f00340fa3b6d6b469afdedd711238bf",
+    "blob/workloads/gqa_paged/gqa_paged_decode_h32_kv8_d128_ps1/gqa_paged_decode_h32_kv8_d128_ps1_89bd84194fe74469b74cad4473a71e47.safetensors": "6e76b2dbd8bb22795bd964d49463b639cc09aeb3f861e71b88e0a77d7229d51f",
+    "blob/workloads/gqa_paged/gqa_paged_decode_h32_kv8_d128_ps1/gqa_paged_decode_h32_kv8_d128_ps1_b5cf56e4977e41f8888cd9dce1324733.safetensors": "ad077ca052ffbc1c4011f9f23726b3cbf49985668be28c2c682273d0698e4c6f",
+    "blob/workloads/gqa_paged/gqa_paged_decode_h32_kv8_d128_ps1/gqa_paged_decode_h32_kv8_d128_ps1_e037df4d2f514bdcbcbaf619054a9398.safetensors": "cd70e48a18ba8447d6bb6221a18cb669d00d17f856d7a87edc7a0b0a06ea607a",
+    "blob/workloads/gqa_paged/gqa_paged_decode_h32_kv8_d128_ps1/gqa_paged_decode_h32_kv8_d128_ps1_e0724448ee03439789811afba4b5a8e8.safetensors": "bcf54bc54efdb52f2dcac6fdbcea8a0d44b9a111a19d7dc4795a92afc7150ba6"
+  }
+}

@@ -10,6 +10,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from tasks import flashinfer_bench as fib
 from tasks.rmsnorm import HOLDOUT_CASES, PUBLIC_CASES, TASK_ID, initialize_workspace
 
 from .evaluator import Evaluator, RunError
@@ -23,6 +24,10 @@ REPOSITORY = Path(__file__).resolve().parents[1]
 
 def _configure(parser):
     parser.add_argument("--backend", choices=("mock", "gpu"), default="mock")
+    parser.add_argument("--protocol", choices=("local", "flashinfer-bench"), default="local")
+    parser.add_argument("--task", choices=(TASK_ID, fib.MOE), default=TASK_ID)
+    parser.add_argument("--public-workloads", nargs="+", help="Subset of the task's public workload UUIDs")
+    parser.add_argument("--baseline", choices=("flashinfer", "pytorch_reference"), default="flashinfer")
     parser.add_argument("--variant", choices=("B", "D", "F"), default="B")
     parser.add_argument("--agent", choices=("claude", "codex"), default="claude")
     parser.add_argument("--model")
@@ -43,6 +48,15 @@ def _configure(parser):
 
 
 def _create(store, args):
+    official = args.protocol == "flashinfer-bench"
+    if args.task == fib.MOE and not official:
+        raise RunError("MoE requires the flashinfer-bench protocol")
+    if args.baseline == "pytorch_reference" and args.task != fib.MOE:
+        raise RunError("The PyTorch reference baseline is available for MoE")
+    if args.public_workloads and not official:
+        raise RunError("Official workload selection requires flashinfer-bench")
+    if official and args.backend != "gpu":
+        raise RunError("FlashInfer-Bench requires --backend gpu")
     if min(args.evaluation_budget, args.top_k) < 1 or args.diagnostic_budget < 0:
         raise RunError("Evaluation budget and top K must be positive; diagnostics budget may be zero")
     if not 1 <= args.warmups <= 100 or not 3 <= args.samples <= 1000:
@@ -64,7 +78,7 @@ def _create(store, args):
         raise RunError("--gpu-image is available for Podman GPU Workers")
 
     config = {
-        "task": TASK_ID,
+        "task": args.task,
         "task_revision": "flashinfer-trace@da915083d4c7c5e61aa3005e3d17ae488e0fc71c",
         "public_cases": PUBLIC_CASES,
         "holdout_cases": HOLDOUT_CASES,
@@ -87,11 +101,55 @@ def _create(store, args):
     if use_host:
         config["host_worker"] = host_settings(args.gpu_worker_python)
     if args.backend == "gpu":
-        _gpu_worker(config)
+        worker = _gpu_worker(config)
+        if official:
+            _configure_flashinfer(config, worker, args.public_workloads, args.baseline)
     run_id, token = store.create(config)
     workspace = store.path(run_id) / "workspace"
-    initialize_workspace(workspace)
+    if args.task == fib.MOE:
+        from tasks import moe
+        moe.initialize(workspace, config["flashinfer_bench"]["definition"], config["public_cases"])
+        source = workspace / "moe.cu"
+    else:
+        initialize_workspace(workspace)
+        source = workspace / "rmsnorm.cu"
+        if args.public_workloads:
+            task_file = workspace / "TASK.md"
+            all_batches = ", ".join(str(c["batch_size"]) for c in PUBLIC_CASES)
+            batches = ", ".join(str(c["batch_size"]) for c in config["public_cases"])
+            task_file.write_text(task_file.read_text().replace(all_batches, batches))
+    (workspace.parent / "initial.cu").write_bytes(source.read_bytes())
     return run_id, token, workspace
+
+
+def _configure_flashinfer(config, worker, selection=None, baseline="flashinfer"):
+    from tasks import catalog, flashinfer_bench as fib
+
+    task = config["task"]
+    public, holdout = fib.moe_cases() if task == fib.MOE else catalog.manifests(task)
+    if selection is not None:
+        chosen = set(selection)
+        public = [c for c in public if c["workload_id"] in chosen]
+        if not public or len(public) != len(selection):
+            raise RunError("Select distinct workload IDs from the public pool")
+    frozen = fib.manifest(task, public, holdout, subset=selection is not None, reference=baseline == "pytorch_reference")
+    if task == fib.MOE:
+        from tasks import moe
+        moe.prepare_assets(frozen["assets"])
+    config.update(evaluation_protocol=fib.FLASHINFER_BENCH, primary_baseline=baseline,
+                  trials=1 if task == fib.MOE else fib.DEFAULT_TIMING[2], public_cases=public, holdout_cases=holdout,
+                  flashinfer_bench=frozen)
+    cases = public + holdout
+    preflight = worker.run({"operation": "preflight", "task": task, "cases": cases,
+                            "timing": {key: config[key] for key in ("warmups", "samples")},
+                            "fib": fib.request(config, cases)})
+    if preflight["status"] != "passed":
+        detail = preflight.get("detail", preflight["status"])
+        log = preflight.get("worker_log", "").strip()
+        raise RunError(f"Baseline preflight failed: {detail}. {log[-1500:]}")
+    frozen.update(runtime=preflight["environment"], aa_noise_log=preflight["aa_noise_log"],
+                  resolved_config=preflight["fib_artifacts"]["resolved_config"])
+    frozen["comparison_lock"] = fib.comparison_lock(config)
 
 
 def _evaluator(store, run_id):
@@ -138,15 +196,18 @@ def _local_mcp(evaluator, run_id):
             thread.join(timeout=10)
 
 
-def _run_agent(store, args):
-    from runners import run_agent
+def _run_agent(store, args, on_started=None):
+    from runners.agent import codex_container_api_key, run_agent
 
     if not args.model:
         raise RunError("Provide --model for a noninteractive Agent run")
     if args.host_agent and args.backend != "mock":
         raise RunError("Host mode is available for Mock development runs")
+    codex_key = codex_container_api_key() if args.agent == "codex" and args.agent_image else None
     run_id, token, workspace = _create(store, args)
     run = store.path(run_id)
+    if on_started:
+        on_started(run_id)
     print(f"Started run {run_id} in {workspace}", file=sys.stderr, flush=True)
     evaluator = _evaluator(store, run_id)
     log_dir = run / "agent"
@@ -154,7 +215,8 @@ def _run_agent(store, args):
         process = run_agent(backend=args.agent, model=args.model, variant=args.variant, run_id=run_id,
                             mcp_url=mcp_url, token=token, workspace=workspace, log_dir=log_dir,
                             timeout=args.agent_timeout, image=args.agent_image,
-                            executable=args.agent_executable,
+                            executable=args.agent_executable, codex_key=codex_key,
+                            filename="moe.cu" if args.task == fib.MOE else "rmsnorm.cu",
                             examples=REPOSITORY / "examples" if args.variant == "F" else None)
     outcome = process.to_dict()
     write_json(log_dir / "result.json", outcome)

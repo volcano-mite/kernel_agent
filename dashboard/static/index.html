@@ -114,6 +114,23 @@ select { max-width: 100%; }
 .card-h h2 { font-size: 14px; margin: 0; font-weight: 650; }
 .card-h .hint { color: var(--text-3); font-size: 12px; }
 .card-b { padding: 14px 16px; }
+#experiment { width: min(640px, calc(100% - 32px)); padding: 0; color: var(--text); }
+#operatorCatalog { width: min(860px, calc(100% - 32px)); padding: 0; color: var(--text); }
+#experiment::backdrop, #operatorCatalog::backdrop { background: #0007; }
+#operatorCatalog label { display: grid; min-width: 0; gap: 4px; }
+#operatorCatalog input { min-width: 0; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; }
+#experiment form { display: grid; gap: 12px; }
+#experiment label { display: grid; gap: 4px; }
+.experiment-fields { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); }
+#experiment input, #experiment textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: inherit; font: inherit; }
+#experiment textarea { min-height: 130px; resize: vertical; font-family: var(--mono); }
+#experiment details[open] summary { margin-bottom: 8px; }
+#experiment select { min-width: 0; max-width: 100%; }
+#experiment fieldset { min-width: 0; border: 0; padding: 0; }
+#experiment #workloadChoices label, #operatorCatalog label.check { display: flex; align-items: center; gap: 6px; }
+#experiment #workloadChoices input { width: auto; }
+#experiment [hidden], #operatorCatalog [hidden] { display: none !important; }
+#experiment .btn:disabled { opacity: .6; cursor: default; }
 
 /* timeline */
 .timeline { position: relative; height: 620px; overflow-y: auto; padding: 6px 0; }
@@ -223,6 +240,8 @@ table.t tr.hl td { background: var(--accent-soft); }
     <select id="runSel" aria-label="Select run"></select>
     <span id="statusPill"></span>
     <div class="spacer"></div>
+    <button class="btn" id="openOperatorCatalog">Operator catalog</button>
+    <button class="btn primary" id="newExperiment">New experiment</button>
     <div class="replay-bar" id="replayBar">
       <span id="replayLabel"></span><div class="progress"><i id="replayProg"></i></div>
       <span class="kbd">←</span><span class="kbd">→</span><span class="kbd">space</span>
@@ -237,7 +256,9 @@ table.t tr.hl td { background: var(--accent-soft); }
 </header>
 
 <main class="wrap">
+  <p id="launchProgress" class="note" role="status" hidden></p>
   <div class="chips" id="chips"></div>
+  <details id="runSettings" hidden><summary>Experiment settings and public inputs</summary><div id="runSettingsBody"></div></details>
   <div class="kpis" id="kpis"></div>
 
   <div class="grid2">
@@ -254,7 +275,7 @@ table.t tr.hl td { background: var(--accent-soft); }
 
   <div class="grid2b">
     <section class="card">
-      <div class="card-h"><h2>Public score per evaluation</h2><span class="hint">geometric-mean speedup vs PyTorch eager on public cases</span></div>
+      <div class="card-h"><h2>Public score per evaluation</h2><span class="hint" id="scoreBaseline"></span></div>
       <div class="card-b"><div class="chart" id="scoreChart"></div></div>
     </section>
     <section class="card">
@@ -264,7 +285,7 @@ table.t tr.hl td { background: var(--accent-soft); }
   </div>
 
   <section class="card" style="margin-bottom:16px" id="holdoutCard">
-    <div class="card-h"><h2>Hold-out acceptance: speedup vs PyTorch eager per case</h2><span class="hint" id="holdoutHint"></span></div>
+    <div class="card-h"><h2>Hold-out acceptance · speedup per workload</h2><span class="hint" id="holdoutHint"></span></div>
     <div class="card-b" id="holdout"></div>
   </section>
 
@@ -279,6 +300,67 @@ table.t tr.hl td { background: var(--accent-soft); }
     <div class="card-b"><div id="src" class="src"></div></div>
   </section>
 </main>
+<dialog class="card" id="experiment" aria-labelledby="experimentTitle">
+  <div class="card-h"><h2 id="experimentTitle">New experiment</h2></div>
+  <form class="card-b" id="experimentForm">
+    <div class="experiment-fields">
+      <label>Operator <select name="task"></select></label>
+      <label>Baseline <select name="baseline"></select></label>
+      <label>Preset <select name="preset">
+        <option value="single">Single run</option>
+        <option value="variants">B / D / F comparison</option>
+        <option value="budget">D · 5 / 10 / 20 evaluations</option>
+      </select></label>
+      <label>Variant <select name="variant"><option>B</option><option>D</option><option>F</option></select></label>
+      <label>Protocol <select name="protocol"><option value="local">Local</option><option value="flashinfer-bench">FlashInfer-Bench</option></select></label>
+      <label>Codex model <input name="model" value="gpt-6.2-sol" required></label>
+      <label>GPU <select name="device"></select></label>
+      <label>Evaluation budget <input name="budget" type="number" min="1" value="10" required></label>
+      <label>Agent timeout (s) <input name="agentTimeout" type="number" min="1" value="1800" required></label>
+    </div>
+    <p class="note" id="splitInfo"></p>
+    <details id="workloadPicker"><summary>Public workloads</summary>
+      <label>Filter by input size <input type="search" id="publicFilter"></label>
+      <div class="experiment-fields" id="workloadChoices"></div>
+    </details>
+    <details><summary>Advanced parameters</summary>
+      <div class="experiment-fields">
+        <label>Diagnostic budget <input name="diagnostics" type="number" min="0" value="2" required></label>
+        <label>Worker timeout (s) <input name="workerTimeout" type="number" min="1" value="600" required></label>
+        <label>Warmups <input name="warmups" type="number" min="1" max="100" value="10" required></label>
+        <label>Samples <input name="samples" type="number" min="3" max="1000" value="50" required></label>
+        <label>Top-K <input name="topK" type="number" min="1" value="3" required></label>
+        <label>Minimum speedup <input name="speedup" type="number" min="1" step="any" value="1.03" required></label>
+      </div>
+    </details>
+    <details><summary>Host command</summary><textarea id="experimentCommand" aria-label="Host command" readonly></textarea>
+      <button type="button" class="btn" id="experimentCopy">Copy command</button></details>
+    <p class="note" id="launcherHint"></p>
+    <div>
+      <button class="btn primary" id="experimentStart" disabled>Start experiment</button>
+      <button class="btn" id="experimentClose" type="button">Close</button>
+      <span id="experimentStatus" role="status"></span>
+    </div>
+  </form>
+</dialog>
+<dialog class="card" id="operatorCatalog" aria-labelledby="operatorTitle">
+  <div class="card-h">
+    <h2 id="operatorTitle">FlashInfer operator catalog</h2><span class="hint" id="operatorRevision"></span>
+    <div class="spacer"></div><button class="btn" id="closeOperatorCatalog">Close</button>
+  </div>
+  <div class="card-b">
+    <div class="experiment-fields" id="operatorFilters" hidden>
+      <label>Category <select id="operatorFamily"><option value="">All categories</option></select></label>
+      <label>Search <input type="search" id="operatorSearch"></label>
+      <label>Definition <select id="operatorDefinition"></select></label>
+    </div>
+    <label class="check"><input type="checkbox" id="onlyInputs"> With official inputs</label>
+    <label class="check"><input type="checkbox" id="onlyAdapters"> With launch adapter</label>
+    <p class="note" id="operatorCoverage"></p>
+    <p class="note" role="status" id="operatorStatus"></p>
+    <div id="operatorDetails"></div>
+  </div>
+</dialog>
 <div class="tip" id="tip" role="tooltip"></div>
 
 <script>
@@ -329,7 +411,7 @@ const STATUS = {
   passed: ["good", "passed"], accepted: ["good", "accepted"], completed: ["good", "completed"], finished: ["good", "finished"],
   wrong_answer: ["bad", "wrong answer"], compile_error: ["bad", "compile error"], runtime_error: ["bad", "runtime error"],
   rejected: ["bad", "rejected"], timeout: ["bad", "timeout"], infrastructure_error: ["warn", "infra error"],
-  failed: ["bad", "failed"], fallback: ["warn", "fallback to eager"], interrupted: ["warn", "interrupted"],
+  failed: ["bad", "failed"], fallback: ["warn", "fallback"], interrupted: ["warn", "interrupted"],
   pending: ["live", "pending"], running: ["live", "running"], accepting: ["live", "accepting"], cli: ["", "CLI evaluations"], created: ["", "created"],
   started: ["live", "in progress"],
 };
@@ -355,6 +437,7 @@ const tipRow = (color, label, value) => h("div", { class: "r" }, h("span", {}, c
 /* ------------------------------------------------------------------ state */
 const state = {
   runs: [], runId: null, snap: null, etag: null, items: [], selected: null, follow: true,
+  live: null, runsEtag: null, selection: 0,
   replay: { on: false, playing: false, k: 0, timer: null, ms: 700 },
   src: { ref: null, mode: "diff", cache: new Map() }, pollTimer: null,
 };
@@ -395,27 +478,51 @@ function view() {
 }
 
 /* ------------------------------------------------------------------ data loading */
+const LIVE_STATUSES = new Set(["running", "created", "accepting"]);
+
 async function loadRuns() {
-  const r = await fetch("api/runs.json", { cache: "no-cache" });
-  state.runs = await r.json();
-  const sel = $("runSel");
-  sel.replaceChildren(...state.runs.map((run) => {
-    const bits = [short(run.run_id), run.agent || "", run.backend === "mock" ? "CPU mock" : "GPU", STATUS[run.status]?.[1] || run.status];
-    if (run.speedup) bits.push(fmtX(run.speedup));
-    return h("option", { value: run.run_id }, bits.filter(Boolean).join(" · "));
-  }));
-  const fromHash = new URLSearchParams(location.hash.slice(1)).get("run");
-  const best = state.runs.find((r) => r.decision) || state.runs[0];
-  const id = state.runs.some((r) => r.run_id === fromHash) ? fromHash : best && best.run_id;
-  if (id) {
-    await selectRun(id);
-    if (new URLSearchParams(location.hash.slice(1)).get("replay") === "1") startReplay();
-  } else $("detail").replaceChildren(h("div", { class: "empty" }, "No runs found in the results directory."));
+  try {
+    const headers = state.runsEtag ? { "If-None-Match": state.runsEtag } : {};
+    const response = await fetch("api/runs.json", { headers, cache: "no-cache" });
+    if (response.status === 304) return;
+    if (!response.ok) throw new Error(`Run list HTTP ${response.status}`);
+    state.runs = await response.json();
+    state.runsEtag = response.headers.get("ETag");
+    state.live = response.headers.get("X-Dashboard-Live") === "1";
+    const sel = $("runSel");
+    sel.replaceChildren(...state.runs.map((run) => {
+      const bits = [short(run.run_id), run.agent || "", run.backend === "mock" ? "CPU mock" : "GPU", STATUS[run.status]?.[1] || run.status];
+      if (run.speedup) bits.push(fmtX(run.speedup));
+      return h("option", { value: run.run_id }, bits.filter(Boolean).join(" · "));
+    }));
+    const current = state.runs.find((run) => run.run_id === state.runId);
+    if (current) {
+      sel.value = state.runId;
+      if (state.snap?.run.run_id === current.run_id && !LIVE_STATUSES.has(state.snap.run.status)
+          && LIVE_STATUSES.has(current.status)) await refresh(false);
+      return;
+    }
+    const params = new URLSearchParams(location.hash.slice(1));
+    const selected = state.runs.find((run) => run.run_id === params.get("run"));
+    const preferred = selected || state.runs.find((run) => LIVE_STATUSES.has(run.status))
+      || state.runs.find((run) => run.decision) || state.runs[0];
+    if (preferred) {
+      await selectRun(preferred.run_id);
+      if (selected && params.get("replay") === "1" && state.runId === selected.run_id) startReplay();
+    } else {
+      $("detail").replaceChildren(h("div", { class: "empty" }, "No runs found in the results directory."));
+    }
+  } catch (err) {
+    console.warn("run list refresh failed", err);
+  } finally {
+    if (state.live !== false) setTimeout(loadRuns, 2000);
+  }
 }
 
 async function selectRun(id) {
   stopReplay(true);
   clearTimeout(state.pollTimer);
+  state.selection += 1;
   state.runId = id; state.etag = null; state.selected = null; state.follow = true;
   $("runSel").value = id;
   const params = new URLSearchParams(location.hash.slice(1)); params.set("run", id);
@@ -423,22 +530,23 @@ async function selectRun(id) {
   await refresh(true);
 }
 
-async function refresh(first) {
+async function refresh(first, selection = state.selection) {
   const id = state.runId;
   try {
     const r = await fetch(`api/runs/${id}.json`, { headers: state.etag ? { "If-None-Match": state.etag } : {}, cache: "no-cache" });
-    if (id !== state.runId) return;
     if (r.status === 200) {
+      const snap = await r.json();
+      if (selection !== state.selection) return;
       state.etag = r.headers.get("ETag");
       const prevKeys = new Set(state.items.map((i) => i.key));
-      state.snap = await r.json();
+      state.snap = snap;
       state.items = buildItems(state.snap);
       if (first) {
         state.src.ref = state.snap.acceptance?.decision?.candidate_id || state.snap.best_candidate_id || state.snap.candidates.at(-1) || null;
         const want = new URLSearchParams(location.hash.slice(1)).get("item");
         state.selected = state.items.some((i) => i.key === want) ? want : defaultSelection();
         if (want) state.follow = false;
-      } else if (state.follow) {
+      } else if (state.follow && !state.replay.on) {
         state.selected = state.items.at(-1)?.key ?? null;
       }
       render(first ? null : prevKeys);
@@ -446,8 +554,12 @@ async function refresh(first) {
   } catch (err) {
     console.warn("refresh failed", err);
   }
-  // Live runs poll every 2 s (cheap thanks to ETag); finished runs stop.
-  if (state.snap && ["running", "created", "accepting"].includes(state.snap.run.status)) state.pollTimer = setTimeout(() => refresh(false), 2000);
+  if (state.live && selection === state.selection) {
+    const retryFirst = state.snap?.run.run_id !== id;
+    if (retryFirst || LIVE_STATUSES.has(state.snap.run.status)) {
+      state.pollTimer = setTimeout(() => refresh(retryFirst, selection), 500);
+    }
+  }
 }
 
 function defaultSelection() {
@@ -462,12 +574,26 @@ function render(prevKeys) {
   renderScoreChart(v); renderDecision(v); renderHoldout(v); renderSourceSelect(v);
 }
 
+const baselineName = () => ({flashinfer:"FlashInfer", pytorch_reference:"PyTorch reference"})[state.snap.run.primary_baseline] || "PyTorch eager";
+const primaryLatency = (c) => state.snap.run.primary_baseline === "flashinfer" ? c.flashinfer_latency_us : c.eager_latency_us;
+const sizeLabel = (c) => state.snap.run.task?.startsWith("moe_") ? "seq_len=" + c.batch_size : "B=" + c.batch_size;
+
 function renderHeader() {
   const run = state.snap.run;
+  $("runSettings").hidden = false;
+  $("runSettingsBody").replaceChildren(h("p", {class:"note"}, "Trials " + (run.trials ?? "unrecorded") +
+    " · Top-K " + (run.top_k ?? "unrecorded") + " · Comparison ID " + (run.comparison_id || "unrecorded")),
+    catalogTable(["Public case", "Input size", "Workload UUID"], (run.public_cases || []).map((c) =>
+      [c.case_id, c.seq_len != null ? "seq_len=" + c.seq_len : "batch_size=" + c.batch_size, c.workload_id || "unrecorded"])));
+  $("scoreBaseline").textContent = `geometric-mean speedup vs ${baselineName()} on public cases`;
   $("statusPill").replaceChildren(state.replay.on ? pill("running") : pill(run.status));
   const chip = (k, v) => v == null || v === "" ? null : h("span", {}, k + " ", h("b", {}, v));
   $("chips").replaceChildren(...[
-    chip("Run", short(run.run_id)), chip("Task", run.task), chip("Agent", run.agent),
+    chip("Protocol", run.evaluation_protocol || (run.task_revision ? "local" : "unrecorded")),
+    chip("Baseline", run.baseline_solution || run.primary_baseline || "unrecorded"),
+    chip("Inputs", (run.public_cases || []).length + " public · " + (run.holdout_case_count ?? "—") + " hold-out"),
+    chip("Sampling", (run.warmups ?? "—") + " warmups · " + (run.samples ?? "—") + " samples"),
+    chip("Revision", run.task_revision), chip("Run", short(run.run_id)), chip("Task", run.task), chip("Agent", run.agent),
     chip("Model", run.model || "unknown"), chip("Variant", run.variant),
     chip("Backend", run.backend === "mock" ? "CPU mock" : `GPU · ${run.gpu_worker} worker`),
     chip("Budget", `${run.evaluation_budget} evals · ${fmtDur(run.agent_timeout)}`),
@@ -493,7 +619,7 @@ function renderKpis(v) {
   $("kpis").replaceChildren(
     kpi("Evaluations used", `${used} / ${run.evaluation_budget ?? "?"}`, `${passed} passed · ${used - passed - pendingN} failed` + (pendingN ? ` · ${pendingN} pending` : ""), run.evaluation_budget ? used / run.evaluation_budget : null),
     kpi("Best public score", best ? fmtX(best.score) : "—", best ? `candidate ${short(best.candidate_id)} · eval #${best.index}` : mock ? "mock backend has no timing" : "no passing GPU candidate yet"),
-    kpi("Hold-out speedup", dec ? (dec.status === "accepted" ? fmtX(dec.speedup) : "1.00×") : "—", dec ? (dec.status === "accepted" ? `conservative ${fmtX(dec.conservative_speedup)}` : "fell back to PyTorch eager") : "awaiting acceptance"),
+    kpi(`Hold-out vs ${baselineName()}`, dec ? (dec.status === "accepted" ? fmtX(dec.speedup) : "1.00×") : "—", dec ? (dec.status === "accepted" ? `conservative ${fmtX(dec.conservative_speedup)}` : `fell back to ${baselineName()}`) : "awaiting acceptance"),
     kpi("Agent time", res ? fmtDur(res.duration_seconds) : "—", res ? `exit ${res.returncode} · ${res.status}` : snap.agent ? (state.replay.on || run.status === "running" ? "session in progress" : "no exit summary (unknown)") : "no agent session"),
     kpi("Tokens", usage ? fmtK(usage.input_tokens) + " in" : "—", usage ? `${fmtK(usage.cached_input_tokens)} cached · ${fmtK(usage.output_tokens)} out` : "unknown"),
   );
@@ -628,10 +754,10 @@ function evalDetail(it, v) {
   ));
   if (ev.detail) out.push(h("div", { class: "section-t" }, "Feedback"), h("pre", { class: "block" }, ev.detail));
 
-  const timed = ev.cases.filter((c) => c.latency_us && c.eager_latency_us);
+  const timed = ev.cases.filter((c) => c.latency_us && primaryLatency(c));
   if (timed.length) {
-    out.push(h("div", { class: "section-t" }, "Speedup vs PyTorch eager, per public case"));
-    out.push(barChart(timed.map((c) => ({ label: `${c.case_id} · B=${c.batch_size}`, case: c, values: [{ key: "cand", v: c.eager_latency_us / c.latency_us }] })),
+    out.push(h("div", { class: "section-t" }, `Speedup vs ${baselineName()}, per public case`));
+    out.push(barChart(timed.map((c) => ({ label: `${c.case_id} · ${sizeLabel(c)}`, case: c, values: [{ key: "cand", v: primaryLatency(c) / c.latency_us }] })),
       [{ key: "cand", name: "Candidate", color: "var(--s1)" }], { refLine: 1, single: true, width: $("detail").clientWidth - 32 }));
   } else if (ev.backend === "mock") {
     out.push(h("p", { class: "note" }, "CPU mock backend: simulated correctness only — latency and speedup are unknown."));
@@ -649,24 +775,26 @@ function evalDetail(it, v) {
 
 function caseTable(cases, holdout) {
   const hasErr = cases.some((c) => c.max_absolute_error != null);
+  const showFlashinfer = holdout || cases.some((c) => c.flashinfer_latency_us != null);
   return h("div", { class: "scroll-x" }, h("table", { class: "t" },
     h("thead", {}, h("tr", {}, h("th", {}, "Case"), h("th", { class: "n" }, "Batch"), h("th", {}, "Status"),
-      h("th", { class: "n" }, "Candidate"), h("th", { class: "n" }, "Eager"), holdout ? h("th", { class: "n" }, "FlashInfer") : null,
-      h("th", { class: "n" }, "Speedup"), hasErr ? h("th", { class: "n" }, "Max abs err") : null)),
+      h("th", { class: "n" }, "Candidate"), h("th", { class: "n" }, "Eager"), showFlashinfer ? h("th", { class: "n" }, "FlashInfer") : null,
+      h("th", { class: "n" }, "vs eager"), showFlashinfer ? h("th", { class: "n" }, "vs FlashInfer") : null, hasErr ? h("th", { class: "n" }, "Max abs err") : null)),
     h("tbody", {}, cases.map((c) => h("tr", {},
       h("td", {}, c.case_id), h("td", { class: "n" }, c.batch_size?.toLocaleString()), h("td", {}, pill(c.status)),
       h("td", { class: "n" }, fmtUs(c.latency_us)), h("td", { class: "n" }, fmtUs(c.eager_latency_us)),
-      holdout ? h("td", { class: "n" }, fmtUs(c.flashinfer_latency_us)) : null,
+      showFlashinfer ? h("td", { class: "n" }, fmtUs(c.flashinfer_latency_us)) : null,
       h("td", { class: "n" }, c.latency_us && c.eager_latency_us ? fmtX(c.eager_latency_us / c.latency_us) : "—"),
+      showFlashinfer ? h("td", { class: "n" }, c.latency_us && c.flashinfer_latency_us ? fmtX(c.flashinfer_latency_us / c.latency_us) : "—") : null,
       hasErr ? h("td", { class: "n" }, c.max_absolute_error != null ? fmt(c.max_absolute_error, 3) : "—") : null)))));
 }
 
 function acceptanceDetail() {
   const acc = state.snap.acceptance, d = acc.decision;
   const out = [h("div", { class: "row" }, h("h3", {}, "Independent acceptance"), pill(d?.status || "pending"))];
-  out.push(h("p", { class: "note" }, "After the agent stops, the harness seals the public shortlist and re-runs each candidate in a fresh worker on private hold-out cases. It delivers the first candidate whose conservative speedup (eager − 2·MAD vs candidate + 2·MAD) clears the floor; otherwise it falls back to PyTorch eager."));
+  out.push(h("p", { class: "note" }, `The harness re-runs shortlisted candidates on private hold-out cases. It delivers the first candidate whose conservative speedup vs ${baselineName()} clears the floor.`));
   if (d) out.push(h("dl", { class: "kv" },
-    h("dt", {}, "Delivered"), h("dd", {}, d.implementation === "cuda" ? h("code", {}, short(d.candidate_id)) : "PyTorch eager"),
+    h("dt", {}, "Delivered"), h("dd", {}, d.implementation === "cuda" ? h("code", {}, short(d.candidate_id)) : baselineName()),
     h("dt", {}, "Hold-out speedup"), h("dd", {}, fmtX(d.speedup)),
     h("dt", {}, "Conservative"), h("dd", {}, fmtX(d.conservative_speedup)),
     h("dt", {}, "Floor"), h("dd", {}, fmtX(state.snap.run.minimum_speedup)),
@@ -754,7 +882,7 @@ function renderScoreChart(v) {
   ax.append(s("text", { x: (L + W - R) / 2, y: H - 4, "text-anchor": "middle" }, "evaluation # (of budget)"));
   svg.append(ax);
   svg.append(s("line", { x1: L, x2: W - R, y1: y(1), y2: y(1), class: "ref" }));
-  svg.append(s("text", { x: W - R, y: y(1) - 5, "text-anchor": "end", class: "lbl" }, "eager = 1×"));
+  svg.append(s("text", { x: W - R, y: y(1) - 5, "text-anchor": "end", class: "lbl" }, `${baselineName()} = 1×`));
   // best-so-far step line
   let best = null; const pts = [];
   for (const e of evs) { if (e.score && (best == null || e.score > best)) best = e.score; if (best != null) pts.push([x(e.index), y(best)]); }
@@ -798,9 +926,9 @@ function renderDecision(v) {
   const d = v.acceptance?.decision;
   if (d) {
     out.push(h("div", { class: "decision", style: "margin-bottom:14px" },
-      h("div", {}, h("div", { class: "big" }, d.status === "accepted" ? fmtX(d.speedup) : "eager"),
+      h("div", {}, h("div", { class: "big" }, d.status === "accepted" ? fmtX(d.speedup) : "1.00×"),
         h("div", { class: "note", style: "margin:2px 0 0" }, d.status === "accepted" ? `hold-out speedup · conservative ${fmtX(d.conservative_speedup)}` : "no candidate cleared the floor")),
-      h("div", { style: "margin-left:auto;text-align:right" }, pill(d.status), h("div", { class: "note", style: "margin:6px 0 0" }, d.implementation === "cuda" ? "delivered " + short(d.candidate_id) : "PyTorch eager"))));
+      h("div", { style: "margin-left:auto;text-align:right" }, pill(d.status), h("div", { class: "note", style: "margin:6px 0 0" }, d.implementation === "cuda" ? "delivered " + short(d.candidate_id) : baselineName()))));
   } else if (state.snap.acceptance && !state.replay.on) {
     out.push(h("p", { class: "note" }, "Acceptance started but no decision recorded."));
   }
@@ -826,12 +954,12 @@ function renderHoldout(v) {
   }
   card.hidden = false;
   $("holdoutHint").textContent = `candidate ${short(rec.candidate_id)} · ${rec.cases.length} private cases`;
-  const rows = rec.cases.filter((c) => c.latency_us && c.eager_latency_us).map((c) => ({
-    label: `B=${c.batch_size.toLocaleString()}`, case: c,
-    values: [{ key: "cand", v: c.eager_latency_us / c.latency_us }].concat(c.flashinfer_latency_us ? [{ key: "fi", v: c.eager_latency_us / c.flashinfer_latency_us }] : []),
+  const rows = rec.cases.filter((c) => c.latency_us && primaryLatency(c)).map((c) => ({
+    label: sizeLabel(c), case: c,
+    values: [{ key: "cand", v: primaryLatency(c) / c.latency_us }],
   }));
   box.replaceChildren(
-    barChart(rows, [{ key: "cand", name: "Agent candidate", color: "var(--s1)" }, { key: "fi", name: "FlashInfer (library)", color: "var(--s3)" }], { refLine: 1, width: box.clientWidth }),
+    barChart(rows, [{ key: "cand", name: "Agent candidate", color: "var(--s1)" }], { refLine: 1, width: box.clientWidth }),
     h("details", { style: "margin-top:10px" }, h("summary", { style: "cursor:pointer;color:var(--text-2);font-size:13px" }, "Table view (raw median latencies)"), caseTable(rec.cases, true)));
 }
 
@@ -940,6 +1068,232 @@ function updateReplayUi() {
 }
 
 /* ---------------------------------------------------------------- wiring */
+let operatorTasks = [];
+function catalogTable(columns, rows) {
+  return h("div", { class: "scroll-x" }, h("table", { class: "t" },
+    h("thead", {}, h("tr", {}, columns.map((column) => h("th", { scope: "col" }, column)))),
+    h("tbody", {}, rows.map((row) => h("tr", {}, row.map((value) => h("td", {}, value)))))));
+}
+function renderOperatorDetails() {
+  const task = operatorTasks.find((row) => row.task === $("operatorDefinition").value);
+  const target = $("operatorDetails");
+  if (!task) return target.replaceChildren();
+  const shape = (spec) => spec.shape === null ? "scalar" :
+    `[${spec.shape.map((axis) => task.axes[axis]?.value ?? axis).join(", ")}]`;
+  const tensors = [["Input", task.inputs], ["Output", task.outputs]].flatMap(([kind, specs]) =>
+    specs.map((spec) => [kind, spec.name, spec.dtype, shape(spec), (task.input_sources?.[spec.name] || []).join(", ") || "—"]));
+  const axes = Object.entries(task.axes).map(([axis, spec]) =>
+    [axis, spec.type === "const" ? "Fixed" : "Variable", spec.value ?? "—"]);
+  const params = (values) => Object.entries(values).map(([key, value]) => `${key}=${value}`).join(" · ") || "—";
+  target.replaceChildren(
+    h("p", { class: "note" }, `${task.workloads.length} workloads · ${task.baseline_count} baselines · Reference ${task.has_reference ? "available" : "missing"}`),
+    task.baselines?.length ? h("p", {class: "note"}, "Upstream baseline: " + task.baselines.join(", ")) : null,
+    task.launch ? h("button", {class:"btn primary", type:"button", onclick: () => openExperiment(task.task)}, "Configure experiment") : null,
+    catalogTable(["Direction", "Parameter", "dtype", "Shape", "Input source"], tensors),
+    catalogTable(["Dimension", "Kind", "Value"], axes),
+    task.workloads.length ? h("details", {},
+      h("summary", {}, "Official workload parameters"),
+      catalogTable(["Variable dimensions", "Scalar inputs"], task.workloads.map((row) => [params(row.axes), params(row.scalars)]))
+    ) : h("p", { class: "note" }, "No official workloads published.")
+  );
+}
+function filterOperatorCatalog() {
+  const family = $("operatorFamily").value;
+  const search = $("operatorSearch").value.trim().toLowerCase();
+  const matches = operatorTasks.filter((row) => (!family || family === row.family) && (!$("onlyInputs").checked || row.workloads.length) && (!$("onlyAdapters").checked || row.launch) && row.task.toLowerCase().includes(search));
+  const select = $("operatorDefinition");
+  const preferred = select.value || state.snap?.run.task || "rmsnorm_h4096";
+  select.replaceChildren(...matches.map((row) => h("option", { value: row.task }, row.task)));
+  if (matches.some((row) => row.task === preferred)) select.value = preferred;
+  select.disabled = !matches.length;
+  $("operatorStatus").textContent = matches.length ? `${matches.length} / ${operatorTasks.length} definitions` : "No matching definitions.";
+  renderOperatorDetails();
+}
+const experimentForm = $("experimentForm");
+const fields = experimentForm.elements;
+let hostDevices = [];
+let experimentTask = null;
+let submission = null;
+
+async function loadCatalog() {
+  if (operatorTasks.length) return;
+  const response = await fetch("api/operator-catalog.json");
+  if (!response.ok) throw new Error("Operator catalog unavailable");
+  const { revision, tasks } = await response.json();
+  operatorTasks = tasks;
+  const families = [...new Set(tasks.map((row) => row.family))].sort();
+  const withInputs = tasks.filter((row) => row.workloads.length);
+  $("operatorRevision").textContent = revision.slice(0, 12);
+  $("operatorCoverage").textContent = families.length + " families · " + tasks.length + " definitions · " +
+    withInputs.length + " with inputs · " + tasks.reduce((n,row) => n + row.workloads.length, 0) + " workloads";
+  $("operatorFamily").replaceChildren(h("option", { value: "" }, "All families"),
+    ...families.map((family) => h("option", { value: family }, family)));
+  $("operatorFilters").hidden = false;
+}
+
+async function openExperiment(taskName) {
+  $("operatorCatalog").close();
+  $("experiment").showModal();
+  $("experimentStart").disabled = true;
+  try {
+    await loadCatalog();
+    let options = { devices: [], message: "Read-only dashboard" };
+    if (state.live !== false) {
+      const response = await fetch("api/launch-options.json", { cache: "no-store" });
+      if (response.ok && response.headers.get("Content-Type")?.includes("application/json")) options = await response.json();
+    }
+    hostDevices = options.devices;
+    $("launcherHint").textContent = hostDevices.length ? "" : options.message || "GPU host unavailable";
+    fields.device.replaceChildren(...hostDevices.map((g) => h("option", { value: g.uuid }, g.index + " · " + g.name)));
+    if (hostDevices.length) fields.device.value = hostDevices.reduce((a,b) => a.memory_mib > b.memory_mib ? a : b).uuid;
+    const adapters = operatorTasks.filter((row) => row.launch);
+    fields.task.replaceChildren(...adapters.map((row) => h("option", {value: row.task}, row.task)));
+    fields.task.value = taskName || adapters.find((row) => row.launch.moe)?.task || adapters[0]?.task;
+    configureTask();
+  } catch (error) {
+    $("experimentStatus").textContent = error.message;
+  }
+}
+
+function configureTask() {
+  experimentTask = operatorTasks.find((row) => row.task === fields.task.value);
+  if (!experimentTask) return;
+  const plan = experimentTask.launch;
+  fields.protocol.disabled = plan.moe;
+  fields.protocol.value = "flashinfer-bench";
+  fields.baseline.replaceChildren(h("option", {value: "flashinfer"}, plan.moe ? "FlashInfer · B200" : "FlashInfer"));
+  if (plan.moe) fields.baseline.append(h("option", {value: "pytorch_reference"}, "PyTorch reference · FP32"));
+  const gpu = hostDevices.find((g) => g.uuid === fields.device.value);
+  fields.baseline.value = plan.moe && !gpu?.name.includes("B200") ? "pytorch_reference" : "flashinfer";
+  fields.warmups.value = plan.moe ? 1 : 10;
+  fields.samples.value = plan.moe ? 3 : 50;
+  fields.workerTimeout.value = plan.moe ? 1800 : 600;
+  $("publicFilter").value = "";
+  $("workloadChoices").replaceChildren(...plan.public.map((row) =>
+    h("label", {}, h("input", {type: "checkbox", value: row.id, checked: true}), plan.axis + "=" + row.size)));
+  updateExperiment();
+}
+
+function settings() {
+  const spec = {};
+  for (const key of ["task", "protocol", "baseline", "model", "variant", "preset", "device"])
+    spec[key] = fields[key].value;
+  for (const key of ["budget","diagnostics","agentTimeout","workerTimeout","warmups","samples","topK","speedup"])
+    spec[key] = Number(fields[key].value);
+  spec.workloads = spec.protocol === "local" ? [] :
+    [...$("workloadChoices").querySelectorAll("input:checked")].map((el) => el.value);
+  return spec;
+}
+
+function updateExperiment() {
+  if (!experimentTask) return;
+  const spec = settings(), plan = experimentTask.launch;
+  const local = spec.protocol === "local";
+  fields.baseline.closest("label").hidden = local;
+  $("workloadPicker").hidden = local;
+  const gpuIndex = hostDevices.find((g) => g.uuid === spec.device)?.index ?? 0;
+  const quote = (value) => "'" + String(value).replaceAll("'", "'\\''") + "'";
+  const variants = spec.preset === "variants" ? ["B","D","F"] : [spec.preset === "budget" ? "D" : spec.variant];
+  const budgets = spec.preset === "budget" ? [5,10,20] : [spec.budget];
+  const flags = ["--task",spec.task,"--protocol",spec.protocol,"--baseline",spec.baseline,
+    "--agent","codex","--model",spec.model,"--agent-image","kernel-agent:local","--backend","gpu",
+    "--gpu-worker","host","--gpu-worker-python",".venv/bin/python","--agent-timeout",spec.agentTimeout,
+    "--worker-timeout",spec.workerTimeout,"--warmups",spec.warmups,"--samples",spec.samples,
+    "--diagnostic-budget",spec.diagnostics,"--top-k",spec.topK,"--minimum-speedup",spec.speedup];
+  if (!local) flags.push("--public-workloads", ...spec.workloads);
+  const deviceFlag = spec.device ? quote(spec.device) : '"$(nvidia-smi -i ' + gpuIndex + ' --query-gpu=uuid --format=csv,noheader)"';
+  $("experimentCommand").value = variants.flatMap(v => budgets.map(b =>
+    ".venv-host/bin/python -m harness run --gpu-uuid " + deviceFlag + " " +
+    [...flags, "--variant",v,"--evaluation-budget",b].map(quote).join(" "))).join("\n\n");
+  $("splitInfo").textContent = (local ? plan.public.length : spec.workloads.length) + " public · " + plan.holdout +
+    " hold-out · " + (local ? "PyTorch eager" : fields.baseline.selectedOptions[0].textContent);
+  fields.variant.closest("label").hidden = spec.preset !== "single";
+  fields.budget.closest("label").hidden = spec.preset === "budget";
+  const gpu = hostDevices.find((g) => g.uuid === spec.device);
+  const reason = !local && !spec.workloads.length ? "Choose at least one public workload." :
+    plan.moe && gpu && spec.baseline === "flashinfer" && !gpu.name.includes("B200") ?
+      "The upstream FlashInfer baseline targets B200. Choose PyTorch reference on RTX." :
+    plan.moe && gpu && gpu.memory_mib < 16000 ? "Select a larger GPU for the FP32 MoE reference." : "";
+  $("experimentStatus").textContent = reason;
+  $("experimentStart").disabled = !gpu || !!reason || !experimentForm.checkValidity() || !!submission;
+}
+
+function saveSubmission(value) {
+  submission = value;
+  if (value) sessionStorage.setItem("kernelAgentLaunch", JSON.stringify(value));
+  else sessionStorage.removeItem("kernelAgentLaunch");
+}
+
+async function monitorSubmission() {
+  if (!submission) return;
+  const key = submission.id;
+  try {
+    const response = await fetch("api/launches/" + key, {cache: "no-store"});
+    if (!response.ok) {
+      if (response.status === 404) { saveSubmission(null); updateExperiment(); return; }
+      throw new Error("Waiting for host");
+    }
+    const job = await response.json();
+    $("launchProgress").hidden = false;
+    $("launchProgress").textContent = [job.variant, job.state, job.error].filter(Boolean).join(" · ");
+    const id = job.runs.at(-1);
+    if (id && submission.last !== id) {
+      saveSubmission({id: key, last: id});
+      await selectRun(id);
+    }
+    if (["failed","complete"].includes(job.state)) {
+      saveSubmission(null); updateExperiment(); return;
+    }
+  } catch (error) {
+    $("launchProgress").hidden = false;
+    $("launchProgress").textContent = error.message;
+  }
+  setTimeout(monitorSubmission, 1500);
+}
+
+$("openOperatorCatalog").addEventListener("click", async () => {
+  $("operatorCatalog").showModal();
+  try { await loadCatalog(); filterOperatorCatalog(); }
+  catch (error) { $("operatorStatus").textContent = error.message; }
+});
+for (const id of ["operatorFamily","onlyInputs","onlyAdapters"]) $(id).addEventListener("change", filterOperatorCatalog);
+$("operatorSearch").addEventListener("input", filterOperatorCatalog);
+$("operatorDefinition").addEventListener("change", renderOperatorDetails);
+$("closeOperatorCatalog").addEventListener("click", () => $("operatorCatalog").close());
+$("newExperiment").addEventListener("click", () => openExperiment());
+fields.task.addEventListener("change", configureTask);
+$("publicFilter").addEventListener("input", () => {
+  for (const label of $("workloadChoices").children)
+    label.hidden = !label.textContent.includes($("publicFilter").value.trim());
+});
+$("experimentClose").addEventListener("click", () => $("experiment").close());
+experimentForm.addEventListener("input", updateExperiment);
+$("experimentCopy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("experimentCommand").value); }
+  catch { $("experimentCommand").select(); }
+});
+let retryId, retrySettings;
+experimentForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if ($("experimentStart").disabled) return;
+  $("experimentStart").disabled = true;
+  const spec = settings();
+  if (JSON.stringify(spec) !== retrySettings || !retryId) {
+    retryId = crypto.randomUUID().replaceAll("-", ""); retrySettings = JSON.stringify(spec);
+  }
+  try {
+    const response = await fetch("api/launches", {method: "POST", headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({id: retryId, settings: spec})});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Launch failed");
+    saveSubmission({id: result.id}); retryId = null;
+    $("experiment").close(); monitorSubmission();
+  } catch (error) {
+    updateExperiment(); $("experimentStatus").textContent = error.message;
+  }
+});
+try { submission = JSON.parse(sessionStorage.getItem("kernelAgentLaunch")); } catch {}
+if (submission) monitorSubmission();
 $("runSel").addEventListener("change", (e) => selectRun(e.target.value));
 $("replayBtn").addEventListener("click", () => state.replay.playing ? pauseReplay() : startReplay());
 $("showAllBtn").addEventListener("click", () => stopReplay(false));
@@ -968,7 +1322,7 @@ $("themeBtn").addEventListener("click", () => {
 });
 try { const t = localStorage.getItem("ka-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
 document.addEventListener("keydown", (e) => {
-  if (e.target.closest("select, input, textarea") || !state.snap) return;
+  if (e.target.closest("#newExperiment, #openOperatorCatalog, dialog, select, input, textarea") || !state.snap) return;
   if (e.key === " ") { e.preventDefault(); state.replay.playing ? pauseReplay() : startReplay(); }
   else if (e.key === "ArrowRight") { e.preventDefault(); pauseReplay(); step(1); }
   else if (e.key === "ArrowLeft") { e.preventDefault(); pauseReplay(); step(-1); }

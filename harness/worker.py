@@ -14,7 +14,7 @@ from pathlib import Path
 from tempfile import TemporaryFile
 
 from . import diagnostics
-from .host_worker import LAUNCH_ENV, SANDBOX_ROOT, WORKER_FILES, HostWorkerLaunch
+from .host_worker import FIB_WORKER_FILES, LAUNCH_ENV, SANDBOX_ROOT, WORKER_FILES, HostWorkerLaunch
 from .results import exclusive_lock
 
 
@@ -91,6 +91,12 @@ class GPUWorker:
 
             probe = {**request, "operation": "probe", "profile": operation == "profile",
                      "cases": [request["cases"][len(request["cases"]) // 2]]}
+            if "fib" in probe:
+                from tasks.flashinfer_bench import restrict
+
+                uid = probe["cases"][0]["workload_id"]
+                payload = probe["fib"]
+                probe["fib"] = restrict(payload, [row for row in payload["workloads"] if row["workload"]["uuid"] == uid])
             summaries = []
             logs = []
             for tool, command in diagnostics.commands(operation):
@@ -116,12 +122,19 @@ class GPUWorker:
                 f"--device=nvidia.com/gpu={self.gpu_uuid}"]
 
     def _execute(self, name, value, python_args, timeout, wrapper=()):
+        files = WORKER_FILES + FIB_WORKER_FILES if "fib" in value else WORKER_FILES
+        assets = []
+        if value and "fib" in value and value["fib"].get("assets"):
+            from tasks.flashinfer_bench import asset_mounts
+            assets = asset_mounts(value["fib"])
         if self.host is not None:
-            command = self.host.command(python_args, wrapper)
+            command = self.host.command(python_args, wrapper, files=files, assets=assets)
             return _capture(command, value, timeout, env=LAUNCH_ENV)
         command = self._base(name)
-        for filename in WORKER_FILES:
+        for filename in files:
             command.extend(("--volume", f"{ROOT / filename}:{SANDBOX_ROOT / filename}:ro"))
+        for source, relative in assets:
+            command.extend(("--volume", f"{source}:{SANDBOX_ROOT / relative}:ro"))
         command.extend((f"--workdir={SANDBOX_ROOT}", self.image, *wrapper, "python", *python_args))
         return _capture(command, value, timeout)
 

@@ -3,3 +3,23 @@
 **/__pycache__
 dashboard-site
 *.ncu-rep
+.cache
+.data
+.artifacts
+.workspace-archive
+.git-local
+.agents
+.aws
+.claude
+.codex
+.env
+.env.*
+docs
+*.pdf
+# Ship the five dashboard replay directories in the demo image.
+results/*
+!results/50e9c594908943efaf5648de1c7f8aa6/
+!results/5e84a22550d24335a5ffb3110b4fc592/
+!results/686ea0f54f034a36bfde219e2c508aa9/
+!results/dc4225f94ebf45b0ab46c21a68e9c371/
+!results/e8c125d47fb84e75b7b61d602d0d79c3/

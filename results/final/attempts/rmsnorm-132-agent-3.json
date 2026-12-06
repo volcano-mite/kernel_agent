@@ -1,0 +1,188 @@
+{
+  "id": "rmsnorm-132",
+  "method": "agent",
+  "repeat": 3,
+  "passed": false,
+  "reason": "Selected C; contract-preserving replacement is B",
+  "turns": 1,
+  "tokens": 1598,
+  "latency_s": 3.0703562580001744,
+  "steps": [
+    {
+      "answer": {
+        "action": "final",
+        "answer": "C",
+        "reason": "The tree reduction must add sums[lane + stride], and the normalize loop must read input[row_offset + col], not lane. Option C fixes both."
+      },
+      "raw_result": "{\"action\":\"final\",\"answer\":\"C\",\"reason\":\"The tree reduction must add sums[lane + stride], and the normalize loop must read input[row_offset + col], not lane. Option C fixes both.\"}",
+      "tokens": 1598,
+      "usage": {
+        "input_tokens": 1367,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 231,
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard"
+      },
+      "api_duration_ms": 3160,
+      "models": [
+        "deepseek-flash"
+      ]
+    }
+  ],
+  "grading": {
+    "ok": false,
+    "checks": [
+      {
+        "batch": 7,
+        "ok": false,
+        "status": "INCORRECT_NUMERICAL",
+        "correctness": {
+          "max_relative_error": 375465.0,
+          "max_absolute_error": 18.5,
+          "extra": null
+        }
+      },
+      {
+        "batch": 1,
+        "ok": false,
+        "status": "INCORRECT_NUMERICAL",
+        "correctness": {
+          "max_relative_error": 1499.79443359375,
+          "max_absolute_error": 12.03125,
+          "extra": null
+        }
+      },
+      {
+        "batch": 34,
+        "ok": false,
+        "status": "INCORRECT_NUMERICAL",
+        "correctness": {
+          "max_relative_error": 1370784.625,
+          "max_absolute_error": 13.90625,
+          "extra": null
+        }
+      },
+      {
+        "batch": 170,
+        "ok": false,
+        "status": "INCORRECT_NUMERICAL",
+        "correctness": {
+          "max_relative_error": 1594473.875,
+          "max_absolute_error": 17.40625,
+          "extra": null
+        }
+      },
+      {
+        "batch": 14418,
+        "ok": false,
+        "status": "INCORRECT_NUMERICAL",
+        "correctness": {
+          "max_relative_error": 129687504.0,
+          "max_absolute_error": 22.0625,
+          "extra": null
+        }
+      },
+      {
+        "batch": 64,
+        "ok": false,
+        "status": "INCORRECT_NUMERICAL",
+        "correctness": {
+          "max_relative_error": 55731.9765625,
+          "max_absolute_error": 17.65625,
+          "extra": null
+        }
+      },
+      {
+        "batch": 16,
+        "ok": false,
+        "status": "INCORRECT_NUMERICAL",
+        "correctness": {
+          "max_relative_error": 382709.125,
+          "max_absolute_error": 16.71875,
+          "extra": null
+        }
+      },
+      {
+        "batch": 10827,
+        "ok": false,
+        "status": "INCORRECT_NUMERICAL",
+        "correctness": {
+          "max_relative_error": 537500032.0,
+          "max_absolute_error": 24.625,
+          "extra": null
+        }
+      },
+      {
+        "batch": 8804,
+        "ok": false,
+        "status": "INCORRECT_NUMERICAL",
+        "correctness": {
+          "max_relative_error": 108593752.0,
+          "max_absolute_error": 20.25,
+          "extra": null
+        }
+      },
+      {
+        "batch": 63,
+        "ok": false,
+        "status": "INCORRECT_NUMERICAL",
+        "correctness": {
+          "max_relative_error": 203712.0625,
+          "max_absolute_error": 16.28125,
+          "extra": null
+        }
+      },
+      {
+        "batch": 79,
+        "ok": false,
+        "status": "INCORRECT_NUMERICAL",
+        "correctness": {
+          "max_relative_error": 262940.09375,
+          "max_absolute_error": 17.65625,
+          "extra": null
+        }
+      },
+      {
+        "batch": 14509,
+        "ok": false,
+        "status": "RUNTIME_ERROR",
+        "correctness": null
+      },
+      {
+        "batch": 15,
+        "ok": false,
+        "status": "INCORRECT_NUMERICAL",
+        "correctness": {
+          "max_relative_error": 64203.703125,
+          "max_absolute_error": 15.65625,
+          "extra": null
+        }
+      },
+      {
+        "batch": 11832,
+        "ok": false,
+        "status": "INCORRECT_NUMERICAL",
+        "correctness": {
+          "max_relative_error": 160937504.0,
+          "max_absolute_error": 22.6875,
+          "extra": null
+        }
+      }
+    ],
+    "gpu": "NVIDIA GeForce RTX 5090",
+    "visible_devices": "GPU-3eb6dcde-39d1-984f-af3a-9722a0634976",
+    "sha256": "9f17b9ebfa5c673ef96937c4d598a1a4bfb634c7a9f075c7aeaf336367ae22ba"
+  },
+  "origin": "final"
+}

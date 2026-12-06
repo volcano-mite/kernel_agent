@@ -14,10 +14,10 @@ sh scripts/watch_run.sh --agent "$RUN_DIR" # 从头显示交互，运行中的�
 
 ## 从无卡环境开工
 
-仓库附带一份 [RTX 5090 实测记录](../results/recorded/e8c125d47fb84e75b7b61d602d0d79c3)，克隆后即可从仓库根目录运行：
+仓库附带一份 [RTX 5090 实测记录](../results/e8c125d47fb84e75b7b61d602d0d79c3)，克隆后即可从仓库根目录运行：
 
 ```bash
-RUN_DIR=results/recorded/e8c125d47fb84e75b7b61d602d0d79c3
+RUN_DIR=results/e8c125d47fb84e75b7b61d602d0d79c3
 sh scripts/watch_run.sh --once "$RUN_DIR"
 sh scripts/watch_run.sh --agent "$RUN_DIR"
 ```
@@ -28,15 +28,16 @@ sh scripts/watch_run.sh --agent "$RUN_DIR"
 
 | 记录 | 可用于核对的现象 |
 | --- | --- |
-| [50e9c594](../results/recorded/50e9c594908943efaf5648de1c7f8aa6) 和 [5e84a225](../results/recorded/5e84a22550d24335a5ffb3110b4fc592) | 两次独立 CPU Mock，每组各有一次正确性失败和一次通过，可验证缺少 GPU 分数及 Agent 汇总时的界面。 |
-| [686ea0f5](../results/recorded/686ea0f54f034a36bfde219e2c508aa9) | Agent 启动失败，退出码为 1。错误原因在 `agent/agent.stderr.log`，标准输出为空。 |
-| [dc4225f9](../results/recorded/dc4225f94ebf45b0ab46c21a68e9c371) | Agent 留下 17 条事件后中断，包括 TLS 错误和重连。阅读归档可用 `jq -c . "$RUN_DIR/agent/agent.stdout.jsonl"`；这组没有退出汇总，终端的 `--agent` 模式会继续等待。 |
+| [50e9c594](../results/50e9c594908943efaf5648de1c7f8aa6) 和 [5e84a225](../results/5e84a22550d24335a5ffb3110b4fc592) | 两次独立 CPU Mock，每组各有一次正确性失败和一次通过，可验证缺少 GPU 分数及 Agent 汇总时的界面。 |
+| [686ea0f5](../results/686ea0f54f034a36bfde219e2c508aa9) | Agent 启动失败，退出码为 1。错误原因在 `agent/agent.stderr.log`，标准输出为空。 |
+| [dc4225f9](../results/dc4225f94ebf45b0ab46c21a68e9c371) | Agent 留下 17 条事件后中断，包括 TLS 错误和重连。阅读归档可用 `jq -c . "$RUN_DIR/agent/agent.stdout.jsonl"`；这组没有退出汇总，终端的 `--agent` 模式会继续等待。 |
 
 用 [合成回放数据](../tests/fixtures/dashboard/replay.json) 搭第一版界面。它覆盖启动、等待评测、正确性失败、修复、同一候选复测和通过验收。快照是回放起点，按 `seq` 应用后续事件就能得到每个时间点的状态。样例中的 ID、误差和测量值均为合成数据。
 
-按 [README](../README.md#run-the-cpu-workflow) 准备宿主机 Python 环境。在仓库根目录创建一个实际的 CPU Mock run。
+在仓库根目录创建一个实际的 CPU Mock run。先按 README 中的前两条安装命令准备宿主机 Python 环境。 [安装命令](../README.md#one-time-setup)
 
 ```bash
+source .venv-host/bin/activate
 RUN_ID=$(python -m harness init --backend mock | python -c 'import json,sys; print(json.load(sys.stdin)["run_id"])')
 printf '%s\n' "results/$RUN_ID"
 ```

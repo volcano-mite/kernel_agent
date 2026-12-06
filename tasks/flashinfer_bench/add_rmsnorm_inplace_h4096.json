@@ -1,0 +1,19 @@
+{
+  "name": "add_rmsnorm_inplace_h4096",
+  "op_type": "rmsnorm",
+  "description": "Kernel Agent native fused Add + RMSNorm contract. The candidate writes both input and residual buffers in place and preserves weight.",
+  "axes": {
+    "batch_size": {"type": "var"},
+    "hidden_size": {"type": "const", "value": 4096}
+  },
+  "inputs": {
+    "hidden_states": {"shape": ["batch_size", "hidden_size"], "dtype": "bfloat16"},
+    "residual": {"shape": ["batch_size", "hidden_size"], "dtype": "bfloat16"},
+    "weight": {"shape": ["hidden_size"], "dtype": "bfloat16"}
+  },
+  "outputs": {
+    "output": {"shape": ["batch_size", "hidden_size"], "dtype": "bfloat16"},
+    "residual_out": {"shape": ["batch_size", "hidden_size"], "dtype": "bfloat16"}
+  },
+  "reference": "import torch\n\n@torch.no_grad()\ndef run(hidden_states, residual, weight):\n    summed = hidden_states.float() + residual.float()\n    inverse_rms = torch.rsqrt(summed.square().mean(dim=-1, keepdim=True) + 1e-5)\n    output = ((summed * inverse_rms) * weight.float()).to(hidden_states.dtype)\n    return output, summed.to(residual.dtype)\n"
+}

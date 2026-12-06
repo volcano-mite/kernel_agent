@@ -2,9 +2,10 @@
 
 
 def public_feedback(record):
-    fields = ("candidate_id", "backend", "status", "stage", "score", "best_candidate_id", "operation")
+    fields = ("candidate_id", "backend", "status", "stage", "score", "best_candidate_id", "operation", "primary_baseline")
     response = {name: record[name] for name in fields if name in record}
     case_fields = ("case_id", "batch_size", "status", "latency_us", "eager_latency_us", "variation_us",
+                   "workload_id", "flashinfer_latency_us", "flashinfer_speedup",
                    "eager_variation_us", "max_absolute_error", "max_relative_error", "matched_ratio", "detail")
     response["cases"] = [
         {name: case[name] for name in case_fields if name in case}

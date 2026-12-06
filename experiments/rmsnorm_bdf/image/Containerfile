@@ -1,0 +1,3 @@
+FROM localhost/kernel-agent:local
+COPY codex-bdf /usr/local/bin/codex-bdf
+RUN chmod 0755 /usr/local/bin/codex-bdf

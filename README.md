@@ -1,87 +1,69 @@
 # Kernel Agent
 
-Kernel Agent evaluates CUDA C++ candidates for FlashInfer-Bench `rmsnorm_h4096`. A run uses one Agent, one model and one GPU or CPU Mock backend. See [the design](docs/design.md) for the evaluation stages and B/D/F variants.
+Kernel Agent lets a coding agent submit CUDA kernels for public GPU evaluation. The harness checks correctness and timing, then evaluates shortlisted candidates on held-out inputs.
 
-For dashboard development, start with the [implementation handoff](docs/dashboard.md) and its synthetic replay fixture. The CPU workflow below creates run records for local integration.
+## Final report
 
-## Run the CPU workflow
+[Report (PDF)](docs/kernel-agent-final-report.pdf) · [LaTeX source](docs/kernel-agent-final-report.tex) · [Presentation](docs/Kernel-Agent-Presentation.pptx) · [Experiment results](docs/final-experiment-results.md)
 
-```bash
-uv venv --python 3.11 .venv-host
-source .venv-host/bin/activate
-uv pip install -r requirements-host.txt
-
-RUN_ID=$(python -m harness init --backend mock | python -c 'import json,sys; print(json.load(sys.stdin)["run_id"])')
-python -m harness evaluate "$RUN_ID" "results/$RUN_ID/workspace/rmsnorm.cu"
-python -m harness evaluate "$RUN_ID" tasks/rmsnorm_golden.cu
-```
-
-The starter has an intentional numerical error. Mock returns synthetic feedback and never assigns a GPU rank. To connect an MCP client manually, use the `run_id` and `token` printed by `init`, run `python -m harness serve "$RUN_ID"`, and connect to `http://127.0.0.1:8000/mcp` with `Authorization: Bearer <token>`.
-
-Run the MCP regression test with `python -m unittest discover -s tests`. It uses a loopback HTTP server and the CPU Mock backend.
-
-## Run an Agent on a GPU
-
-Build the GPU-free Agent image on the host and set the API credential for the chosen Agent. Use the provider's model ID for `MODEL` and a full UUID from `nvidia-smi -L` for `GPU_UUID`.
+Rebuild the paired results table and matched analysis from the saved traces with Python 3.11. Run these commands from the repository root. They work offline on a CPU.
 
 ```bash
-podman build -f runners/Containerfile -t kernel-agent:local .
+python3.11 -m experiments.final.run --report-only
+python3.11 -m experiments.final.analyze
 ```
 
-### Host GPU Worker
+The report compares one-shot and feedback-assisted repairs across 200 RMSNorm tasks. The original GPU measurements used an RTX 5090. An RTX 5060 can run the local RMSNorm workload. The separate MoE case used a submitted CUDA kernel and the FP32 PyTorch reference on the 5090. [Benchmark protocol](experiments/final/README.md) · [RTX 5060 RMSNorm decision](results/dc718f7f370944bd9948a46b1796f4ac/acceptance/decision.json) · [RTX 5090 MoE decision](results/29da211f90cc473488477c8f2baa3af8/acceptance/decision.json)
 
-Use `--gpu-worker host` when the GPU is available only on the host. The host needs Linux, Bubblewrap with user namespaces enabled, the NVIDIA driver and CUDA toolkit, a C++ compiler supported by `nvcc`, Ninja and `nm`. Set `GPU_WORKER_PYTHON` to the Python executable in a trusted environment containing CUDA-enabled PyTorch and FlashInfer. `--gpu-worker-python` defaults to the Harness's Python. The launcher resolves and saves the CUDA toolkit and compiler paths at run creation using `CUDA_HOME`, `CC`, `CXX` and the host's executable search path.
+## Repository map
 
-```bash
-python -m harness run --backend gpu --gpu-worker host --gpu-uuid "$GPU_UUID" \
-  --gpu-worker-python "$GPU_WORKER_PYTHON" \
-  --variant B --agent codex --model "$MODEL" --agent-image kernel-agent:local
-```
-
-Bubblewrap runs each job in a private PID, user and network namespace, with a fresh writable temporary filesystem and read-only runtime mounts. The process uses UID/GID 65534 inside its namespace, mapped to the non-root Harness account on the host. Only the selected GPU and its driver nodes are mounted. Run records and the Agent workspace stay outside this sandbox.
-
-For a GPU smoke run without model calls, initialize a host run and submit the starter and golden candidate using the trusted CLI.
-
-```bash
-RUN_ID=$(python -m harness init --backend gpu --gpu-worker host --gpu-uuid "$GPU_UUID" \
-  --gpu-worker-python "$GPU_WORKER_PYTHON" | python -c 'import json,sys; print(json.load(sys.stdin)["run_id"])')
-python -m harness evaluate "$RUN_ID" tasks/rmsnorm_starter.cu
-python -m harness evaluate "$RUN_ID" tasks/rmsnorm_golden.cu
-python -m harness accept "$RUN_ID"
-```
-
-`serve`, `evaluate` and `accept` read the Worker mode and settings from the saved run. Use `serve "$RUN_ID"` to expose the same evaluation path to an Agent container over MCP.
-
-### Podman GPU Worker
-
-The default mode uses a locally built GPU Worker image, rootless Podman and NVIDIA Container Toolkit CDI. The selected GPU must be present in `nvidia-ctk cdi list`. Runs created before `--gpu-worker` was added use Podman.
-
-```bash
-podman build -f containers/gpu.Containerfile -t kernel-worker:local .
-python -m harness run --backend gpu --gpu-worker podman --variant B --agent claude --model "$MODEL" \
-  --agent-image kernel-agent:local --gpu-image kernel-worker:local --gpu-uuid "$GPU_UUID"
-```
-
-For either Worker mode, use `--variant D` for the sanitizer and profiler, or `--variant F` for both tools and the read-only CUDA examples. D/F need `compute-sanitizer`, `ncu`, and access to GPU performance counters. An Agent can also run against `--backend mock`, with `--host-agent` available for local Mock development using a host-installed CLI.
+| Directory | Contents |
+| --- | --- |
+| [harness](harness), [runners](runners) | Evaluation, GPU workers, independent acceptance and agent execution |
+| [tasks](tasks), [examples](examples) | Operator definitions, workload manifests, CUDA starters and reference kernels |
+| [experiments/final](experiments/final) | Task generator, paired benchmark, safety evaluation and analysis |
+| [results/final](results/final) | Saved attempts, pilot traces, safety records and report tables |
+| [dashboard](dashboard), [scripts](scripts) | Live monitoring, recorded replays and launch scripts |
+| [docs](docs), [tests](tests) | Report, slides, system design and regression tests |
 
 ## Monitor run status
 
-Start a run on the host and copy the ID from the `Started run <run_id>` line or the output of `init`. Run the terminal monitor in a second host terminal with `watch` and `jq` installed. Replace `YOUR_RUN_ID` with that ID and use your run's results directory if you set `--results`.
-
 ```bash
-sh scripts/watch_run.sh "results/YOUR_RUN_ID"
+tmux new-session -d -s kernel-dashboard \
+  'exec python3.11 -m dashboard serve --host 127.0.0.1 --port 8080'
 ```
 
-The monitor refreshes once a second and shows the six most recent Agent activities above the public evaluations. Add `--once` to print one snapshot. To follow the full interaction from the beginning, run:
+For a remote host, run `ssh -N -L 8080:127.0.0.1:8080 user@gpu-host` on your laptop. Select your experiment when it appears in the run list. Stop the server with `tmux kill-session -t kernel-dashboard`. [Open dashboard](http://127.0.0.1:8080)
+
+## One-time setup
 
 ```bash
-sh scripts/watch_run.sh --agent "results/YOUR_RUN_ID"
+uv venv --python 3.11 .venv-host
+uv pip install --python .venv-host/bin/python -r requirements-host.txt
+podman build -f runners/Containerfile -t kernel-agent:local .
 ```
 
-For Codex, this prints messages, commands, command output on completion, and MCP tool calls and feedback. An active run streams new events until Ctrl+C. A finished run prints its saved interactions and exits. The Runner publishes complete stdout records during the session and writes the usage summary at exit. `pending` marks an evaluation awaiting a result. Successful GPU evaluations show a score relative to PyTorch eager. The [dashboard handoff](docs/dashboard.md) describes the planned browser view.
+Export `CODEX_API_KEY` or `OPENAI_API_KEY`, or save an OpenAI key once with `.venv-host/bin/python -m runners.credentials`. The host needs Bubblewrap, CUDA build tools, and a GPU Python environment with PyTorch and FlashInfer.
 
-## Read a run
+## Run an Agent on a GPU
 
-Each `results/<run_id>/` directory contains the run configuration, reproducible source snapshots, public evaluation records, diagnostic logs, and any Agent logs. Independent acceptance seals the public shortlist and runs each attempted candidate in a fresh Worker. Its private records contain per-case candidate, PyTorch eager, and FlashInfer latency samples. Acceptance considers the geometric mean after subtracting two median absolute deviations from eager and adding two to the candidate. It selects the first shortlisted candidate above the configured speedup floor, which defaults to `1.03`, or falls back to eager.
+Copy this command and edit the flags. Change `-i 0` to select a GPU. B uses public evaluations, D adds sanitizer and profiler, and F adds CUDA examples to D. D/F need GPU performance counter access.
 
-Use identical evaluation and time budgets for a B/D/F comparison. Use the same Agent, model, task, starter, and GPU across variants. The optional `--results` flag precedes the subcommand and sets the location of the run records.
+```bash
+.venv-host/bin/python -m harness run --backend gpu --gpu-worker host \
+  --gpu-uuid "$(nvidia-smi -i 0 --query-gpu=uuid --format=csv,noheader)" \
+  --gpu-worker-python .venv/bin/python --agent-image kernel-agent:local \
+  --agent codex --model gpt-6.2-sol --variant B \
+  --evaluation-budget 10 --agent-timeout 1800 --worker-timeout 600 \
+  --warmups 10 --samples 50
+```
+
+For the official RMSNorm inputs and FlashInfer scoring, add `--protocol flashinfer-bench`. Install the pinned evaluator in the GPU Worker environment first.
+
+```bash
+uv pip install --python .venv/bin/python 'flashinfer-bench @ git+https://github.com/flashinfer-ai/flashinfer-bench.git@15618a67e8d7b7f49ca61b5ba3b9f26a876d0bee'
+```
+
+[More flags](harness/__main__.py) · [Dashboard and CPU demo](dashboard/README.md)
+
+Sync and inspect the pinned upstream task catalog with `.venv-host/bin/python -m tasks.trace_catalog sync` and `.venv-host/bin/python -m tasks.trace_catalog list`. The catalog includes definitions with and without published workloads.

@@ -1,0 +1,9 @@
+{
+  "status": "fallback",
+  "implementation": "flashinfer",
+  "candidate_id": null,
+  "primary_baseline": "flashinfer",
+  "baseline_solution": "flashinfer_rmsnorm_h4096_dps_eps1e5",
+  "run_id": "8b7dd237e20d482da142ec2960c5c75b",
+  "decided_at": "2026-11-27T09:25:10.096518+00:00"
+}

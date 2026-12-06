@@ -10,9 +10,19 @@ __pycache__/
 /.artifacts/
 *.ncu-rep
 
-# Keep raw runs local. Share dashboard recordings from results/recorded/.
-!/results/
+# Keep local run directories out of Git. Historical replay files are tracked.
+/results/*
+!/results/final/
+!/results/evidence/
+/results/final/*.log
+/results/final/preflight-first*.json
+/results/final/**/.*lock
+/results/final/**/*.tmp
 
+# Course handouts are local references. The report and slides live in docs/.
+/docs/course/
+/EE_P_500_D_Final_Report_Guidelines.pdf
+/Project_Presentation_Pointers(1).pdf
 
 # Local configuration and credentials
 /.git-local/

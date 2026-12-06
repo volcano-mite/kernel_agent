@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     import torch
 
 
+TASK_ID = "rmsnorm_h4096"
 HIDDEN_SIZE = 4096
 EPS = 1e-5
 ATOL = 1e-2

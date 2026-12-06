@@ -1,0 +1,14 @@
+{
+  "status": "accepted",
+  "implementation": "cuda",
+  "candidate_id": "102a61bdd8e3b7af1f697c56f8dcca4c509ce0b035d90758eedd38bf18dce1b7",
+  "speedup": 1.0309263731791574,
+  "acceptance_speedup": 1.0309263731791574,
+  "flashinfer_speedup": 1.0309263731791574,
+  "fast_1": 0.3333333333333333,
+  "worst_workload_speedup": 0.49457700650759223,
+  "primary_baseline": "flashinfer",
+  "baseline_solution": "flashinfer_fused_add_rmsnorm_h4096_dps",
+  "run_id": "5368ea3c886542059d431ae3d7b549fe",
+  "decided_at": "2026-11-27T10:06:42.016476+00:00"
+}

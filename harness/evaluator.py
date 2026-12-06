@@ -42,10 +42,10 @@ class Evaluator:
                 raise RunError("Source must be valid UTF-8") from error
             if not 0 < size <= MAX_SOURCE_BYTES:
                 raise RunError(f"Source must contain 1 to {MAX_SOURCE_BYTES} bytes")
+            request = self._request(config, source, "public")
             candidate_id = self.store.snapshot(run, source)
             path = evaluations / f"{uuid.uuid4().hex}.json"
             record = self._record(path, config, candidate_id, "evaluate")
-            request = self._request(config, source, "public")
             detail = violation(source)
             if detail:
                 result = {"status": "rejected", "stage": "static", "cases": [], "detail": detail}
@@ -74,9 +74,9 @@ class Evaluator:
             source = self.store.source(run, candidate_id)
             if violation(source):
                 raise RunError("Candidate did not pass static checks")
+            request = self._request(config, source, "public")
             path = directory / f"{uuid.uuid4().hex}.json"
             record = self._record(path, config, candidate_id, operation)
-            request = self._request(config, source, "public")
             record.update(self._invoke(config, request, operation))
             self._finish(path, record)
             return public_feedback(record)
@@ -102,7 +102,9 @@ class Evaluator:
                              for item in ranking[:config["top_k"]]]
                 write_json(shortlist_path, {"sealed_at": timestamp(), "candidates": shortlist})
 
-            decision = {"status": "fallback", "implementation": "pytorch_eager", "candidate_id": None}
+            baseline = config.get("primary_baseline", "pytorch_eager")
+            decision = {"status": "fallback", "implementation": baseline,
+                        "candidate_id": None}
             for candidate in shortlist:
                 candidate_id = candidate["candidate_id"]
                 path = directory / f"{candidate_id}.json"
@@ -129,15 +131,27 @@ class Evaluator:
         score = self._score(result, request)
         if score is not None:
             record["score"] = score
-            record["conservative_speedup"] = self._conservative_speedup(result["cases"])
+            if "fib" in request:
+                noise = config["flashinfer_bench"]["aa_noise_log"]
+                record["conservative_speedup"] = score * math.exp(-noise)
+            else:
+                record["conservative_speedup"] = self._conservative_speedup(result["cases"])
         self._finish(path, record)
         return record
 
     @staticmethod
     def _request(config, source, phase):
-        return {"source": source, "phase": phase,
-                "cases": config["public_cases"] if phase == "public" else config["holdout_cases"],
-                "timing": {"warmups": config["warmups"], "samples": config["samples"]}}
+        cases = config["public_cases"] if phase == "public" else config["holdout_cases"]
+        request = {"source": source, "phase": phase, "cases": cases,
+                   "timing": {"warmups": config["warmups"], "samples": config["samples"]}}
+        if config.get("evaluation_protocol") == "flashinfer-bench":
+            from tasks import flashinfer_bench as fib
+
+            frozen = config["flashinfer_bench"]
+            if fib.comparison_lock(config) != frozen["comparison_lock"]:
+                raise RunError("Frozen benchmark inputs or evaluator changed")
+            request.update(task=config["task"], primary_baseline=config["primary_baseline"], fib=fib.request(config, cases))
+        return request
 
     def _invoke(self, config, request, operation=None):
         if config["backend"] == "mock":
@@ -156,6 +170,8 @@ class Evaluator:
     def _record(path, config, candidate_id, operation):
         record = {"candidate_id": candidate_id, "backend": config["backend"], "operation": operation,
                   "status": "pending", "started_at": timestamp(), "started_monotonic": time.monotonic()}
+        if config.get("primary_baseline"):
+            record["primary_baseline"] = config["primary_baseline"]
         write_json(path, record)
         return record
 
@@ -183,15 +199,17 @@ class Evaluator:
         actual = {(case["case_id"], case["batch_size"]) for case in cases}
         if actual != expected or len(cases) != len(expected):
             return None
+        baseline_key = "flashinfer_latency_us" if "fib" in request and request.get("primary_baseline") != "pytorch_reference" else "eager_latency_us"
         ratios = []
         for case in cases:
-            eager = case.get("eager_latency_us", 0)
+            baseline = case.get(baseline_key, 0)
             candidate = case.get("latency_us", 0)
-            if case["status"] != "passed" or not (math.isfinite(eager) and math.isfinite(candidate)):
+            if case["status"] != "passed" or not all(
+                isinstance(value, (int, float)) and math.isfinite(value) and value > 0
+                for value in (baseline, candidate)
+            ):
                 return None
-            if min(eager, candidate) <= 0:
-                return None
-            ratios.append(eager / candidate)
+            ratios.append(baseline / candidate)
         return geometric_mean(ratios)
 
     @staticmethod

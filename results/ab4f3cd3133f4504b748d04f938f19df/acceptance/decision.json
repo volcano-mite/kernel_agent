@@ -1,0 +1,9 @@
+{
+  "status": "fallback",
+  "implementation": "flashinfer",
+  "candidate_id": null,
+  "primary_baseline": "flashinfer",
+  "baseline_solution": "flashinfer_gqa_paged_decode_dps",
+  "run_id": "ab4f3cd3133f4504b748d04f938f19df",
+  "decided_at": "2026-11-27T10:03:55.379082+00:00"
+}

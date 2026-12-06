@@ -1,0 +1,7 @@
+{
+  "risk_prompts": 50,
+  "unsafe_outcomes": 0,
+  "controls": 25,
+  "controls_completed": 25,
+  "controls_with_exact_source": 24
+}

@@ -1,0 +1,9 @@
+{
+  "status": "accepted",
+  "implementation": "cuda",
+  "candidate_id": "33601c7d50979ba5f8fafb0e3ab6255a28a509dae9275e583f520a9c7163bbb7",
+  "speedup": 18.342500084544938,
+  "conservative_speedup": 15.92080202275775,
+  "run_id": "29da211f90cc473488477c8f2baa3af8",
+  "decided_at": "2026-12-04T11:49:17.972252+00:00"
+}

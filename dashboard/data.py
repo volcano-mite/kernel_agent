@@ -6,6 +6,7 @@ environment details and full tool-request sources are never returned.
 
 from __future__ import annotations
 
+import gzip
 import json
 import math
 import re
@@ -59,6 +60,56 @@ def _median(values: list[float]) -> float | None:
     return values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2
 
 
+def operator_catalog() -> dict[str, Any] | None:
+    """Expose public tensor specifications and workload parameters from the synced trace."""
+    try:
+        from tasks import catalog, trace_catalog, flashinfer_bench as fib
+
+        root = trace_catalog.CACHE
+        index = trace_catalog.load(root)
+        tasks = []
+        for entry in index["tasks"]:
+            if not trace_catalog.DEFINITION.fullmatch(entry["definition"]):
+                return None
+            definition = json.loads((root / entry["definition"]).read_text(encoding="utf-8"))
+            tensors = {kind: [{"name": name, "dtype": spec["dtype"], "shape": spec["shape"]}
+                              for name, spec in definition[kind].items()] for kind in ("inputs", "outputs")}
+            axes = {name: {"type": spec["type"], "value": spec.get("value")}
+                    for name, spec in definition["axes"].items()}
+            cases = []
+            sources = {}
+            if path := entry["workloads"]:
+                if not trace_catalog.WORKLOAD.fullmatch(path):
+                    return None
+                for line in (root / path).read_text(encoding="utf-8").splitlines():
+                    if not line.strip():
+                        continue
+                    workload = json.loads(line)["workload"]
+                    scalars = {name: spec["value"] for name, spec in workload["inputs"].items()
+                               if spec["type"] == "scalar"}
+                    for name, spec in workload["inputs"].items():
+                        sources.setdefault(name, set()).add(spec["type"])
+                    cases.append({"axes": workload["axes"], "scalars": scalars})
+            launch = None
+            if entry["task"] in (fib.TASK_ID, fib.MOE):
+                public, holdout = fib.moe_cases() if entry["task"] == fib.MOE else catalog.manifests(fib.TASK_ID)
+                launch = {"public": [{"id": c["workload_id"], "size": c["batch_size"]} for c in public],
+                          "axis": "seq_len" if entry["task"] == fib.MOE else "batch_size",
+                          "holdout": len(holdout), "moe": entry["task"] == fib.MOE}
+            tasks.append({"launch": launch, "baselines": [Path(x).stem for x in entry["baselines"]],
+                          "input_sources": {name: sorted(kinds) for name, kinds in sources.items()},
+                          "task": entry["task"], "family": entry["family"], "axes": axes, **tensors,
+                          "workloads": cases, "baseline_count": len(entry["baselines"]),
+                          "has_reference": entry["has_reference"]})
+    except (ImportError, FileNotFoundError):
+        # The standard-library-only dashboard image has no host task cache.
+        with gzip.open(Path(__file__).with_name("operator-catalog.json.gz"), "rt", encoding="utf-8") as file:
+            return json.load(file)
+    except (OSError, ValueError, KeyError):
+        return None
+    return {"revision": index["revision"], "tasks": tasks}
+
+
 # --------------------------------------------------------------------------- run
 
 def list_run_dirs(results: Path) -> list[Path]:
@@ -74,6 +125,9 @@ def list_run_dirs(results: Path) -> list[Path]:
 def find_run(results: Path, run_id: str) -> Path | None:
     if not RUN_ID.match(run_id):
         return None
+    direct = results / run_id
+    if (direct / "run.json").is_file():
+        return direct
     for path in list_run_dirs(results):
         if path.name == run_id:
             return path
@@ -84,7 +138,7 @@ def _run_config(raw: dict[str, Any]) -> dict[str, Any]:
     keep = [
         "run_id", "created_at", "task", "task_revision", "backend", "agent", "model",
         "variant", "evaluation_budget", "diagnostic_budget", "agent_timeout",
-        "worker_timeout", "warmups", "samples", "top_k", "minimum_speedup",
+        "trials", "worker_timeout", "warmups", "samples", "top_k", "minimum_speedup", "evaluation_protocol", "primary_baseline",
     ]
     cfg = {k: raw.get(k) for k in keep}
     if raw.get("backend") == "gpu":
@@ -95,9 +149,12 @@ def _run_config(raw: dict[str, Any]) -> dict[str, Any]:
         cfg["gpu_worker"] = None
         cfg["gpu"] = None
     cfg["public_cases"] = [
-        {"case_id": c.get("case_id"), "batch_size": c.get("batch_size")}
+        {k: c[k] for k in ("case_id", "batch_size", "seq_len", "workload_id") if k in c}
         for c in raw.get("public_cases", [])
     ]
+    frozen = raw.get("flashinfer_bench") or {}
+    cfg["baseline_solution"] = (frozen.get("baseline") or {}).get("name")
+    cfg["comparison_id"] = (frozen.get("comparison_lock") or {}).get("comparison_id")
     cfg["holdout_case_count"] = len(raw.get("holdout_cases", []))
     return cfg
 
@@ -327,22 +384,24 @@ def parse_activity(path: Path) -> tuple[list[dict[str, Any]], dict[str, Any] | N
 
 # --------------------------------------------------------------------- snapshot
 
-def _derive_status(run_dir: Path, cfg: dict[str, Any], agent: dict[str, Any] | None,
+def _derive_status(run_dir: Path, cfg: dict[str, Any], result: dict[str, Any] | None,
                    evaluations: list[dict[str, Any]], decision: dict[str, Any] | None) -> str:
     if decision:
         return "finished"
-    if (run_dir / "acceptance").is_dir():
+    if (run_dir / "acceptance" / "shortlist.json").is_file():
         return "accepting"
-    if agent and agent.get("result"):
-        res = agent["result"]
-        if res.get("status") not in ("completed", None):
+    if isinstance(result, dict) and result:
+        status = result.get("status")
+        if status not in ("completed", "timeout", None):
             return "failed"
         # The Harness starts acceptance right after a GPU agent exits; keep watching briefly.
         try:
             fresh = time.time() - (run_dir / "agent" / "result.json").stat().st_mtime < 120
         except OSError:
             fresh = False
-        return "accepting" if fresh and cfg.get("backend") == "gpu" else "finished"
+        if fresh and cfg.get("backend") == "gpu":
+            return "accepting"
+        return "failed" if status == "timeout" else "finished"
     stdout = run_dir / "agent" / "agent.stdout.jsonl"
     if stdout.exists():
         limit = (cfg.get("agent_timeout") or 900) + 300
@@ -361,23 +420,29 @@ def _derive_status(run_dir: Path, cfg: dict[str, Any], agent: dict[str, Any] | N
     return "cli" if evaluations else "created"
 
 
-def snapshot(run_dir: Path) -> dict[str, Any]:
-    raw = _load(run_dir / "run.json") or {}
-    cfg = _run_config(raw)
-    cfg["run_id"] = cfg.get("run_id") or run_dir.name
-
+def _evaluations(run_dir: Path) -> list[dict[str, Any]]:
     evaluations = [e for e in (_evaluation(p) for p in (run_dir / "evaluations").glob("*.json")) if e]
     evaluations.sort(key=lambda e: e.get("started_at") or "")
     for i, ev in enumerate(evaluations, 1):
         ev["index"] = i
+    return evaluations
 
+
+def _ranking(evaluations: list[dict[str, Any]]) -> list[dict[str, Any]]:
     # Public leaderboard: each candidate's first passing score.
     leaderboard: dict[str, dict[str, Any]] = {}
     for ev in evaluations:
         cid = ev.get("candidate_id")
         if ev["status"] == "passed" and ev.get("score") and cid not in leaderboard:
             leaderboard[cid] = {"candidate_id": cid, "score": ev["score"], "evaluation_id": ev["evaluation_id"]}
-    ranking = sorted(leaderboard.values(), key=lambda r: -r["score"])
+    return sorted(leaderboard.values(), key=lambda r: -r["score"])
+
+
+def snapshot(run_dir: Path) -> dict[str, Any]:
+    cfg = _run_config(_load(run_dir / "run.json") or {})
+    cfg["run_id"] = cfg.get("run_id") or run_dir.name
+    evaluations = _evaluations(run_dir)
+    ranking = _ranking(evaluations)
 
     agent = None
     agent_dir = run_dir / "agent"
@@ -432,7 +497,7 @@ def snapshot(run_dir: Path) -> dict[str, Any]:
         }
 
     candidates = sorted(p.stem for p in (run_dir / "candidates").glob("*.cu") if CANDIDATE_ID.match(p.stem))
-    status = _derive_status(run_dir, cfg, agent, evaluations, decision)
+    status = _derive_status(run_dir, cfg, (agent or {}).get("result"), evaluations, decision)
     cfg["status"] = status
     return {
         "schema_version": 1,
@@ -448,19 +513,21 @@ def snapshot(run_dir: Path) -> dict[str, Any]:
 
 
 def summary(run_dir: Path) -> dict[str, Any]:
-    snap = snapshot(run_dir)
-    run = snap["run"]
-    decision = (snap.get("acceptance") or {}).get("decision") or {}
+    run = _load(run_dir / "run.json") or {}
+    evaluations = _evaluations(run_dir)
+    ranking = _ranking(evaluations)
+    decision = _load(run_dir / "acceptance" / "decision.json") or {}
+    result = _load(run_dir / "agent" / "result.json")
     return {
-        "run_id": run["run_id"],
+        "run_id": run.get("run_id") or run_dir.name,
         "created_at": run.get("created_at"),
         "backend": run.get("backend"),
         "agent": run.get("agent"),
         "model": run.get("model"),
         "variant": run.get("variant"),
-        "status": run.get("status"),
-        "evaluations": len(snap["evaluations"]),
-        "best_score": snap["ranking"][0]["score"] if snap["ranking"] else None,
+        "status": _derive_status(run_dir, run, result, evaluations, decision),
+        "evaluations": len(evaluations),
+        "best_score": ranking[0]["score"] if ranking else None,
         "decision": decision.get("status"),
         "speedup": decision.get("speedup"),
     }
@@ -468,6 +535,7 @@ def summary(run_dir: Path) -> dict[str, Any]:
 
 def read_source(run_dir: Path, ref: str, starter: Path | None = None) -> str | None:
     if ref == "starter":
+        starter = run_dir / "initial.cu" if (run_dir / "initial.cu").is_file() else starter
         if starter is None:
             return None
         path = starter

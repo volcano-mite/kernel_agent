@@ -59,12 +59,12 @@ class AgentResult:
         return result
 
 
-def _prompt(run_id: str, variant: str, examples_dir: str | None) -> str:
+def _prompt(run_id: str, variant: str, examples_dir: str | None, filename="rmsnorm.cu") -> str:
     prompt = (
-        "Read TASK.md and the starting rmsnorm.cu. Optimize the CUDA C++ candidate "
-        "by editing rmsnorm.cu. To evaluate a revision, call the kernel_harness MCP "
+        f"Read TASK.md and the starting {filename}. Optimize the CUDA C++ candidate "
+        f"by editing {filename}. To evaluate a revision, call the kernel_harness MCP "
         f"tool evaluate_kernel with run_id {json.dumps(run_id)} and the entire current "
-        "contents of rmsnorm.cu as source. Use the public feedback to improve subsequent "
+        f"contents of {filename} as source. Use the public feedback to improve subsequent "
         "submissions. Finish with a short summary and the candidate ID for your best "
         "publicly evaluated revision."
     )
@@ -93,6 +93,7 @@ def _command(
     timeout: float,
     container: bool,
     examples_dir: str | None,
+    filename="rmsnorm.cu",
 ) -> list[str]:
     tools = _tool_names(variant)
     if backend == "claude":
@@ -102,7 +103,7 @@ def _command(
             "headers": {"Authorization": f"Bearer ${{{MCP_TOKEN_ENV}}}"},
             "timeout": math.ceil(timeout * 1000),
         }}}
-        allowed_tools = ",".join(("Edit(rmsnorm.cu)", *(f"mcp__{MCP_SERVER}__{tool}" for tool in tools)))
+        allowed_tools = ",".join((f"Edit({filename})", *(f"mcp__{MCP_SERVER}__{tool}" for tool in tools)))
         command = [
             executable, "-p", "--model", model, "--output-format", "stream-json",
             "--verbose", "--no-session-persistence", "--permission-mode", "dontAsk",
@@ -148,7 +149,16 @@ def _agent_url(mcp_url: str, container: bool) -> tuple[str, bool]:
     return urlunsplit((url.scheme, authority, url.path, "", "")), True
 
 
-def _environment(backend: str, token: str, container: bool) -> dict[str, str]:
+def codex_container_api_key() -> str:
+    from .credentials import codex_api_key
+
+    if key := codex_api_key():
+        return key
+    raise ValueError("Codex container needs an API key. Export CODEX_API_KEY or OPENAI_API_KEY, "
+                     "or save an OpenAI key with .venv-host/bin/python -m runners.credentials")
+
+
+def _environment(backend: str, token: str, container: bool, codex_key: str | None = None) -> dict[str, str]:
     names = MODEL_ENV[backend] + PROXY_ENV
     if not container:
         names += HOST_ENV
@@ -161,6 +171,11 @@ def _environment(backend: str, token: str, container: bool) -> dict[str, str]:
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     })
     if container:
+        if backend == "codex":
+            key = codex_key or codex_container_api_key()
+            endpoint = environment.get("OPENAI_BASE_URL", "").rstrip("/")
+            if endpoint in ("", "https://api.openai.com/v1"):
+                environment["CODEX_API_KEY"] = key
         environment.update({
             "HOME": CONTAINER_HOME,
             # An explicit CODEX_HOME must already exist when Codex starts.
@@ -323,6 +338,8 @@ def run_agent(
     image: str | None = None,
     executable: str | None = None,
     examples: Path | None = None,
+    codex_key: str | None = None,
+    filename: str = "rmsnorm.cu",
 ) -> AgentResult:
     """Run one session. Supply a local Podman image for workspace isolation."""
     backend = {"claude-code": "claude"}.get(backend, backend)
@@ -355,9 +372,9 @@ def run_agent(
     examples_dir = None
     if examples is not None:
         examples_dir = CONTAINER_EXAMPLES if container else str(examples)
-    environment = _environment(backend, token, container)
+    environment = _environment(backend, token, container, codex_key)
     command = _command(backend, executable or backend, model, variant, agent_url,
-                       timeout, container, examples_dir)
+                       timeout, container, examples_dir, filename)
     container_name = None
     if image is not None:
         if ":" in str(workspace) or (examples is not None and ":" in str(examples)):
@@ -382,7 +399,7 @@ def run_agent(
         {environment[name].encode() for name in credential_names if environment.get(name)},
         key=len, reverse=True,
     ))
-    prompt = _prompt(run_id, variant, examples_dir).encode()
+    prompt = _prompt(run_id, variant, examples_dir, filename).encode()
     start = time.monotonic()
     status = "launch_error"
     returncode = None

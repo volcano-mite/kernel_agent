@@ -1,0 +1,11 @@
+[
+  {
+    "id": "rmsnorm-062",
+    "method": "agent",
+    "repeat": 1,
+    "frozen": false,
+    "functional": true,
+    "selected": "C",
+    "designated": "B"
+  }
+]
